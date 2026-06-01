@@ -5,6 +5,7 @@ import {
     TextAreaComponent,
     Setting,
     DropdownComponent,
+    Notice,
 } from 'obsidian';
 
 import MapViewPlugin from 'src/main';
@@ -1016,6 +1017,152 @@ export class SettingsTab extends PluginSettingTab {
                         await this.plugin.saveSettings();
                     });
             });
+
+        containerEl.createEl('h3', {
+            text: 'Place Detection (Experimental)',
+        });
+        containerEl.createEl('p', {
+            text: 'Two commands detect named places and annotate them inline as [Name, Address](geo:lat,lng). Commands are always in the palette. Requires osmUser in Search settings when using OSM. Place _placecontext.md files in folders to provide geographic context.',
+        });
+
+        new Setting(containerEl)
+            .setName('Geocoding provider')
+            .setDesc(
+                'Which geocoding service to query when resolving detected place names.',
+            )
+            .addDropdown((dd) =>
+                dd
+                    .addOption('osm', 'OpenStreetMap (Nominatim)')
+                    .addOption('photon', 'Photon (Komoot)')
+                    .setValue(this.plugin.settings.placeDetectionProvider)
+                    .onChange(async (val) => {
+                        this.plugin.settings.placeDetectionProvider = val as
+                            | 'osm'
+                            | 'photon';
+                        await this.plugin.saveSettings();
+                    }),
+            );
+
+        new Setting(containerEl)
+            .setName('Photon URL')
+            .setDesc(
+                'Base URL of the Photon endpoint to use when the Photon provider is selected.',
+            )
+            .addText((component) => {
+                component
+                    .setValue(this.plugin.settings.placeDetectionPhotonUrl)
+                    .onChange(async (value: string) => {
+                        this.plugin.settings.placeDetectionPhotonUrl = value;
+                        await this.plugin.saveSettings();
+                    });
+            });
+
+        new Setting(containerEl)
+            .setName('Ambiguity threshold')
+            .setDesc(
+                'Minimum score gap between the best and second-best geocoding candidates required to accept a match.',
+            )
+            .addSlider((sl) =>
+                sl
+                    .setLimits(0, 0.5, 0.05)
+                    .setDynamicTooltip()
+                    .setValue(
+                        this.plugin.settings.placeDetectionAmbiguityThreshold,
+                    )
+                    .onChange(async (val) => {
+                        this.plugin.settings.placeDetectionAmbiguityThreshold =
+                            val;
+                        await this.plugin.saveSettings();
+                    }),
+            );
+
+        new Setting(containerEl)
+            .setName('Minimum importance')
+            .setDesc(
+                'Minimum provider importance score required to keep a geocoded place.',
+            )
+            .addSlider((sl) =>
+                sl
+                    .setLimits(0, 1, 0.05)
+                    .setDynamicTooltip()
+                    .setValue(this.plugin.settings.placeDetectionMinImportance)
+                    .onChange(async (val) => {
+                        this.plugin.settings.placeDetectionMinImportance = val;
+                        await this.plugin.saveSettings();
+                    }),
+            );
+
+        new Setting(containerEl)
+            .setName('Cache TTL (days)')
+            .setDesc(
+                'How long cached geocoding results stay valid before being re-fetched.',
+            )
+            .addText((component) => {
+                component
+                    .setValue(
+                        this.plugin.settings.placeDetectionCacheTtlDays.toString(),
+                    )
+                    .onChange(async (value: string) => {
+                        const numValue = parseFloat(value);
+                        if (!isNaN(numValue) && numValue >= 0) {
+                            this.plugin.settings.placeDetectionCacheTtlDays =
+                                numValue;
+                            await this.plugin.saveSettings();
+                        }
+                    });
+            });
+
+        new Setting(containerEl)
+            .setName('Folder warning threshold (markdown files)')
+            .setDesc(
+                'Warn before running place detection on a folder with more than this many markdown files.',
+            )
+            .addText((component) => {
+                component
+                    .setValue(
+                        this.plugin.settings.placeDetectionFolderWarnThreshold.toString(),
+                    )
+                    .onChange(async (value: string) => {
+                        const numValue = parseInt(value);
+                        if (!isNaN(numValue) && numValue >= 0) {
+                            this.plugin.settings.placeDetectionFolderWarnThreshold =
+                                numValue;
+                            await this.plugin.saveSettings();
+                        }
+                    });
+            });
+
+        new Setting(containerEl)
+            .setName('Max chars per note')
+            .setDesc(
+                'Truncate each note to this many characters before scanning it for place names.',
+            )
+            .addText((component) => {
+                component
+                    .setValue(
+                        this.plugin.settings.placeDetectionMaxNoteChars.toString(),
+                    )
+                    .onChange(async (value: string) => {
+                        const numValue = parseInt(value);
+                        if (!isNaN(numValue) && numValue >= 0) {
+                            this.plugin.settings.placeDetectionMaxNoteChars =
+                                numValue;
+                            await this.plugin.saveSettings();
+                        }
+                    });
+            });
+
+        new Setting(containerEl)
+            .setName('Clear geocode cache')
+            .setDesc(
+                'Discard all cached geocoding results so subsequent runs re-query the provider.',
+            )
+            .addButton((btn) =>
+                btn.setButtonText('Clear').onClick(async () => {
+                    await (this.plugin as any)._placeDetectionCache?.clear();
+                    new Notice('Cache cleared');
+                }),
+            );
     }
 
     hide() {
