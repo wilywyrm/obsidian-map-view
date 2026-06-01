@@ -80,6 +80,14 @@ export type PluginSettings = {
     offlineMaxStorageGb: number;
     loadLayersAhead: boolean;
     handleGeoJsonCodeBlocks: boolean;
+    // --- Place Detection ---
+    placeDetectionProvider: 'osm' | 'photon';
+    placeDetectionPhotonUrl: string;
+    placeDetectionAmbiguityThreshold: number;
+    placeDetectionMinImportance: number;
+    placeDetectionCacheTtlDays: number;
+    placeDetectionFolderWarnThreshold: number;
+    placeDetectionMaxNoteChars: number;
 };
 
 export type DepracatedFields = {
@@ -326,6 +334,13 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     offlineMaxStorageGb: 2,
     loadLayersAhead: true,
     handleGeoJsonCodeBlocks: true,
+    placeDetectionProvider: 'osm',
+    placeDetectionPhotonUrl: 'https://photon.komoot.io',
+    placeDetectionAmbiguityThreshold: 0.2,
+    placeDetectionMinImportance: 0.5,
+    placeDetectionCacheTtlDays: 7,
+    placeDetectionFolderWarnThreshold: 10,
+    placeDetectionMaxNoteChars: 100000,
 };
 
 export function convertLegacyMarkerIcons(
