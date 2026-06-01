@@ -62,3 +62,43 @@ export const INLINE_GEOJSON = new RegExp(
     r`\x60\x60\x60geojson\n(?<content>[^\x60]*)\x60\x60\x60\s*\n?(?<tags>(${INLINE_TAG_PATTERN})*)`,
     'gu',
 );
+
+// Place detection patterns
+export const INLINE_LOCATION_WITH_OPTIONAL_QUESTION = new RegExp(
+    r`(?<link>\[(?<name>[^\]]*?)\]\(geo:(?<lat>[+-]?([0-9]*[.])?[0-9]+),(?<lng>[+-]?([0-9]*[.])?[0-9]+)\))(?:[ \t]*(?<uncertain>❓))?`,
+    'gu',
+);
+export const WIKILINK_PATTERN = new RegExp(r`\[\[(?<content>[^\]]+)\]\]`, 'gu');
+export const INLINE_CODE_PATTERN = new RegExp(
+    r`\x60(?<code>[^\x60]+?)\x60`,
+    'gu',
+);
+export const FENCED_CODE_BLOCK_PATTERN = new RegExp(
+    r`\x60\x60\x60[\s\S]*?\x60\x60\x60`,
+    'gs',
+);
+export const URL_PATTERN = new RegExp(
+    r`(?:https?://[^\s)]+|www\.[^\s)]+)`,
+    'gu',
+);
+export const FRONTMATTER_BLOCK_PATTERN = new RegExp(
+    r`^---\n[\s\S]*?\n---\n`,
+    'gm',
+);
+export const LIST_ITEM_PATTERN = new RegExp(r`^(\s*)[-*+]\s+(.+)$`, 'gm');
+export const BOLD_PATTERN = new RegExp(
+    r`(?:\*\*([^*]+)\*\*|__([^_]+)__)`,
+    'gu',
+);
+export const MARKDOWN_LINK_PATTERN = new RegExp(
+    r`\[([^\]]+)\]\(([^)]+)\)`,
+    'gu',
+);
+export const VISIT_PROSE_PATTERN = new RegExp(
+    r`(?:visit(?:ed|ing)?|go(?:ing|ne)?\s+to|stop(?:ped)?\s+at|see|tour(?:ed|ing)?)\s+(?<places>(?:[A-Z][a-z]*(?:\s+[A-Z][a-z]*)*(?:\s*,\s*)?)+)`,
+    'gu',
+);
+export const MANUAL_GEOCODE_PLACEHOLDER_PATTERN = new RegExp(
+    r`\[(?<name>[^\]]+)\]\(geo:(?<value>[^)]*)\)`,
+    'gu',
+);
