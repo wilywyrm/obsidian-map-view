@@ -1016,6 +1016,29 @@ export class SettingsTab extends PluginSettingTab {
                         await this.plugin.saveSettings();
                     });
             });
+
+        containerEl.createEl('h2', { text: 'Trip Routes (Experimental)' });
+        containerEl.createEl('p', {
+            text:
+                'Declare multi-stop walking routes using ```maproute``` fenced code blocks. ' +
+                'Distances are shown in km. Routes use foot routing only in v1.',
+        });
+        new Setting(containerEl)
+            .setName('Open documentation')
+            .setDesc(
+                'Learn how to use maproute blocks, syntax, and autocomplete.',
+            )
+            .addButton((btn) => {
+                btn.setButtonText('Open docs').onClick(() =>
+                    window.open(
+                        'https://esm7.github.io/obsidian-map-view/maproute',
+                    ),
+                );
+            });
+        containerEl.createEl('p', {
+            cls: 'setting-item-description',
+            text: 'Requires a GraphHopper API key — configure it in the Routing section above.',
+        });
     }
 
     hide() {
