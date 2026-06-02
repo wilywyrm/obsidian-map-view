@@ -89,11 +89,13 @@ const spansOverlap = (a: Span, b: Span): boolean =>
  *   Pass B — `#ProperNoun+` minus people/orgs/holidays (confidence 0.4)
  * Pass A wins when spans overlap. Zones and structural spans are masked
  * with spaces so offsets returned by compromise align with `content`.
+ * Candidates overlapping emphasisSpans receive a +0.3 confidence boost (capped at 1.0).
  */
 export function detectByCompromise(
     content: string,
     zones: Span[],
     structuralSpans: Span[],
+    emphasisSpans: Span[] = [],
 ): DetectedPlace[] {
     const allZones = [...zones, ...structuralSpans];
     const masked = maskContent(content, allZones);
@@ -140,6 +142,19 @@ export function detectByCompromise(
             )
         )
             merged.push(candidate);
+    }
+
+    // Boost confidence for candidates overlapping emphasis spans.
+    for (const candidate of merged) {
+        for (const emphSpan of emphasisSpans) {
+            if (spansOverlap(candidate.span, emphSpan)) {
+                candidate.confidence = Math.min(
+                    1.0,
+                    candidate.confidence + 0.3,
+                );
+                break; // Only boost once per candidate
+            }
+        }
     }
 
     // Defensive zone subtraction (masked spaces shouldn't yield hits anyway).
