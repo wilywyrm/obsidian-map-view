@@ -102,3 +102,6 @@ export const MANUAL_GEOCODE_PLACEHOLDER_PATTERN = new RegExp(
     r`\[(?<name>[^\]]+)\]\(geo:(?<value>[^)]*)\)`,
     'gu',
 );
+
+// Markdown heading pattern: matches lines starting with 1-6 # chars followed by space/tab and content
+export const HEADING_PATTERN = new RegExp(r`^#{1,6}[ \t]+.+$`, 'gmu');

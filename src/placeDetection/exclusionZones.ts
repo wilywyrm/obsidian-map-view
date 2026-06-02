@@ -6,6 +6,7 @@ import {
     FENCED_CODE_BLOCK_PATTERN,
     URL_PATTERN,
     INLINE_LOCATION_WITH_OPTIONAL_QUESTION,
+    HEADING_PATTERN,
 } from '../regex';
 
 /**
@@ -24,6 +25,7 @@ export function computeExclusionZones(content: string): Span[] {
         FENCED_CODE_BLOCK_PATTERN,
         URL_PATTERN,
         INLINE_LOCATION_WITH_OPTIONAL_QUESTION,
+        HEADING_PATTERN,
     ];
 
     // Collect all matches from all patterns

@@ -508,4 +508,19 @@ describe('place detection regex', () => {
             expect(matches[0].groups?.value).toBe('48.85,2.29');
         });
     });
+
+    describe('HEADING_PATTERN', () => {
+        it('matches markdown heading with single hash', () => {
+            const input = '# Day 1: Tokyo';
+            const matches = [...input.matchAll(regex.HEADING_PATTERN)];
+            expect(matches).toHaveLength(1);
+            expect(matches[0][0]).toBe('# Day 1: Tokyo');
+        });
+
+        it('does not match bold text (bold is not excluded)', () => {
+            const input = '**Paris**';
+            const matches = [...input.matchAll(regex.HEADING_PATTERN)];
+            expect(matches).toHaveLength(0);
+        });
+    });
 });
