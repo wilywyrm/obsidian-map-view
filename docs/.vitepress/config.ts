@@ -71,6 +71,10 @@ export default defineConfig({
                         link: '/cli',
                     },
                     { text: 'Import from KML', link: '/import-kml' },
+                    {
+                        text: 'Place Detection (Experimental)',
+                        link: '/place-detection',
+                    },
                     { text: 'View URLs', link: '/view-urls' },
                 ],
             },
