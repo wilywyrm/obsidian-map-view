@@ -55,6 +55,7 @@ import { BaseGeoLayer } from 'src/baseGeoLayer';
 import { LayerCache } from 'src/layerCache';
 import { getIconFromOptions, type IconOptions } from 'src/markerIcons';
 import MapViewPlugin from 'src/main';
+import { formatDistance } from 'src/mapRoute/haversine';
 import * as utils from 'src/utils';
 import {
     ViewControls,
@@ -1008,6 +1009,7 @@ export class MapContainer {
      */
     private buildPolylines() {
         if (this.state.showLinks) {
+            const promotionRegistry = this.plugin._mapRouteEdgePromotion;
             for (const layer of this.display.layers.layers) {
                 if (layer instanceof FileMarker) {
                     // Draw edges between layers
@@ -1017,6 +1019,45 @@ export class MapContainer {
                         if (edge.polyline) {
                             continue;
                         }
+                        const promotionState = promotionRegistry
+                            ? promotionRegistry.isPromoted(
+                                  edge.marker1,
+                                  edge.marker2,
+                                  this.plugin,
+                                  this.state,
+                              )
+                            : 'unpromoted';
+
+                        if (promotionState === 'hidden') {
+                            continue;
+                        }
+
+                        if (promotionState === 'routed') {
+                            const feature = promotionRegistry!.getRoutedFeature(
+                                edge.marker1,
+                                edge.marker2,
+                            );
+                            if (feature) {
+                                const routedLayer = leaflet.geoJSON(
+                                    feature as any,
+                                    {
+                                        style: {
+                                            ...consts.ROUTING_PATH_OPTIONS,
+                                        },
+                                    },
+                                );
+                                routedLayer.bindTooltip(
+                                    formatDistance(
+                                        feature.properties.distanceMeters,
+                                    ),
+                                );
+                                routedLayer.addTo(this.display.map);
+                                this.display.polylines.push(routedLayer as any);
+                                continue;
+                            }
+                            // Feature not available yet — fall through to straight line (pending)
+                        }
+
                         let polyline = leaflet.polyline(
                             [edge.marker1.location, edge.marker2.location],
                             {

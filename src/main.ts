@@ -74,6 +74,13 @@ import { MapPreviewPopup } from 'src/mapPreviewPopup';
 import { LayerCache } from 'src/layerCache';
 import { BaseGeoLayer, cacheTagsFromLayers } from 'src/baseGeoLayer';
 import { makeSettingsReactive } from 'src/settingsReactive.svelte';
+import { MarkerNameIndex } from 'src/mapRoute/markerNameIndex';
+import { MarkerResolver } from 'src/mapRoute/resolver';
+import { EdgePromotionRegistry } from 'src/mapRoute/edgePromotion';
+import { MapRouteSuggest } from 'src/mapRoute/autocomplete';
+import { registerMapRouteCommands } from 'src/mapRoute/commands';
+import { MAPROUTE_BLOCK_PATTERN } from 'src/mapRoute/regex';
+import { parseMapRoute } from 'src/mapRoute/parser';
 
 export default class MapViewPlugin extends Plugin {
     settings: PluginSettings;
@@ -96,6 +103,13 @@ export default class MapViewPlugin extends Plugin {
     // and actual Obsidian tags
     public allTags: Set<string>;
     private allMapContainers: MapContainer[] = [];
+    // ─── Trip Routes ────────────────────────────────────────────────────────
+    public _mapRouteIndex: MarkerNameIndex = new MarkerNameIndex();
+    public _mapRouteResolver: MarkerResolver = new MarkerResolver();
+    public _mapRouteEdgePromotion: EdgePromotionRegistry =
+        new EdgePromotionRegistry();
+    private _mapRouteSuggest: MapRouteSuggest | null = null;
+    private _mapRouteApiKeyNoticeShown: boolean = false;
 
     async onload() {
         await this.loadSettings();
@@ -287,6 +301,61 @@ export default class MapViewPlugin extends Plugin {
 
         this.registerEditorSuggest(this.suggestor);
         this.registerEditorSuggest(this.tagSuggestor);
+
+        // ─── Trip Routes ────────────────────────────────────────────────────
+        // Read-only summary renderer for ```maproute``` blocks.
+        this.registerMarkdownCodeBlockProcessor(
+            'maproute',
+            async (
+                source: string,
+                el: HTMLElement,
+                ctx: MarkdownPostProcessorContext,
+            ) => {
+                try {
+                    const activeFile = this.app.workspace.getActiveFile();
+                    if (!activeFile) {
+                        el.setText('(maproute block)');
+                        return;
+                    }
+                    MAPROUTE_BLOCK_PATTERN.lastIndex = 0;
+                    const block = parseMapRoute(source, activeFile, 0);
+                    if (block.segments.length === 0) {
+                        const reason =
+                            block.parseErrors.length > 0
+                                ? block.parseErrors[0]
+                                : 'empty block';
+                        el.setText(`maproute: ${reason}`);
+                    } else {
+                        el.setText(
+                            `maproute: ${block.segments.length} stop(s) declared`,
+                        );
+                    }
+                } catch {
+                    el.setText('maproute block');
+                }
+            },
+        );
+
+        this._mapRouteSuggest = new MapRouteSuggest(
+            this.app,
+            this._mapRouteIndex,
+        );
+        this.registerEditorSuggest(this._mapRouteSuggest);
+
+        registerMapRouteCommands(
+            this,
+            this._mapRouteIndex,
+            this._mapRouteResolver,
+        );
+
+        this.registerEvent(
+            this.app.metadataCache.on('changed', (file) => {
+                if (this._mapRouteIndex.shouldInvalidate(file, this)) {
+                    this._mapRouteIndex.requestRebuild(this, 500);
+                    this._mapRouteResolver.invalidate();
+                }
+            }),
+        );
 
         this.iconFactory = new IconFactory(document.body);
 
@@ -1045,6 +1114,7 @@ export default class MapViewPlugin extends Plugin {
                 embedRegistry.unregisterExtensions(GEOJSON_FILE_FILTER);
             }
         }
+        this._mapRouteEdgePromotion.clearAll();
     }
 
     /** Initialise the plugin settings from Obsidian's cache */
