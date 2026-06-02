@@ -1058,36 +1058,37 @@ export class SettingsTab extends PluginSettingTab {
             });
 
         new Setting(containerEl)
-            .setName('Ambiguity threshold')
+            .setName('Minimum candidate confidence')
             .setDesc(
-                'Minimum score gap between the best and second-best geocoding candidates required to accept a match.',
+                'Detection confidence required before geocoding is attempted. Higher values reduce false positives.',
             )
             .addSlider((sl) =>
                 sl
-                    .setLimits(0, 0.5, 0.05)
+                    .setLimits(0, 1, 0.05)
                     .setDynamicTooltip()
                     .setValue(
-                        this.plugin.settings.placeDetectionAmbiguityThreshold,
+                        this.plugin.settings
+                            .placeDetectionMinCandidateConfidence,
                     )
                     .onChange(async (val) => {
-                        this.plugin.settings.placeDetectionAmbiguityThreshold =
+                        this.plugin.settings.placeDetectionMinCandidateConfidence =
                             val;
                         await this.plugin.saveSettings();
                     }),
             );
 
         new Setting(containerEl)
-            .setName('Minimum importance')
+            .setName('Maximum result spread (km²)')
             .setDesc(
-                'Minimum provider importance score required to keep a geocoded place.',
+                'If geocoding candidates span a larger area than this, the result is flagged as ambiguous (❓).',
             )
             .addSlider((sl) =>
                 sl
-                    .setLimits(0, 1, 0.05)
+                    .setLimits(0, 5000, 25)
                     .setDynamicTooltip()
-                    .setValue(this.plugin.settings.placeDetectionMinImportance)
+                    .setValue(this.plugin.settings.placeDetectionMaxSpreadKm2)
                     .onChange(async (val) => {
-                        this.plugin.settings.placeDetectionMinImportance = val;
+                        this.plugin.settings.placeDetectionMaxSpreadKm2 = val;
                         await this.plugin.saveSettings();
                     }),
             );

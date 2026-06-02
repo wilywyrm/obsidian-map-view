@@ -83,8 +83,8 @@ export type PluginSettings = {
     // --- Place Detection ---
     placeDetectionProvider: 'osm' | 'photon';
     placeDetectionPhotonUrl: string;
-    placeDetectionAmbiguityThreshold: number;
-    placeDetectionMinImportance: number;
+    placeDetectionMinCandidateConfidence: number;
+    placeDetectionMaxSpreadKm2: number;
     placeDetectionCacheTtlDays: number;
     placeDetectionFolderWarnThreshold: number;
     placeDetectionMaxNoteChars: number;
@@ -336,8 +336,8 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     handleGeoJsonCodeBlocks: true,
     placeDetectionProvider: 'osm',
     placeDetectionPhotonUrl: 'https://photon.komoot.io',
-    placeDetectionAmbiguityThreshold: 0.2,
-    placeDetectionMinImportance: 0.5,
+    placeDetectionMinCandidateConfidence: 0.7,
+    placeDetectionMaxSpreadKm2: 100,
     placeDetectionCacheTtlDays: 7,
     placeDetectionFolderWarnThreshold: 10,
     placeDetectionMaxNoteChars: 100000,

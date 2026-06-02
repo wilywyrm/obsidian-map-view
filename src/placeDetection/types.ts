@@ -5,13 +5,7 @@ export type Span = {
     end: number;
 };
 
-export type DetectionSource =
-    | 'list'
-    | 'bold'
-    | 'markdownLink'
-    | 'manualLink'
-    | 'visitProse'
-    | 'compromise';
+export type DetectionSource = 'manualLink' | 'visitProse' | 'compromise';
 
 /**
  * Optional fields (query, useCascade, countrycodes, viewbox) are populated
@@ -48,14 +42,17 @@ export type GeocodeResult = {
     query: string;
     lat: number;
     lng: number;
-    importance: number;
     address: GeocodedAddress;
     provider: 'osm' | 'photon' | 'cache';
-    /** Secondary importance score from provider, used for tie-breaking */
-    rawSecondImportance?: number;
+    spreadBboxAreaKm2: number;
 };
 
-export type UncertaintyReason = 'ambiguous' | 'low-importance' | null;
+export type UncertaintyReason = 'ambiguous' | null;
+
+export type StructuralDetectionResult = {
+    places: DetectedPlace[];
+    emphasisSpans: Span[];
+};
 
 export type AnnotationCandidate = {
     place: DetectedPlace;
