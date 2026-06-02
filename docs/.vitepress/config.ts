@@ -51,6 +51,7 @@ export default defineConfig({
                     { text: 'Map Sources', link: '/map-sources' },
                     { text: 'Presets', link: '/presets' },
                     { text: 'Routing', link: '/routing' },
+                    { text: 'Trip Routes', link: '/maproute' },
                     { text: 'Open In', link: '/open-in' },
                     {
                         text: 'URL Parsing Rules',
