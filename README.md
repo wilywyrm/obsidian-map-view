@@ -14,6 +14,7 @@ Map View searches your notes for geolocations and paths, places them on an inter
 - View paths in GeoJSON, GPX, KML and TCX formats.
 - Draw locations and shapes on the map using Edit Mode.
 - Calculate routes between points (driving, cycling, walking).
+- **Trip Routes (Experimental)**: Mermaid-style `maproute` blocks chain markers into routed walking paths via GraphHopper. See [Trip Routes docs](docs/maproute.md).
 - Customize marker icons, badges, colors, and path styles using display rules.
 - Query and filter markers with a powerful boolean query language.
 - Embed live maps in notes.
