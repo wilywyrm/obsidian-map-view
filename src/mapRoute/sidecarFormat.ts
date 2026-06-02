@@ -1,4 +1,3 @@
-import type { Feature, FeatureCollection, LineString } from 'geojson';
 import type {
     MapRouteBlock,
     Segment,
