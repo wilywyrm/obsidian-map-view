@@ -1082,16 +1082,20 @@ export class SettingsTab extends PluginSettingTab {
             .setDesc(
                 'If geocoding candidates span a larger area than this, the result is flagged as ambiguous (❓).',
             )
-            .addSlider((sl) =>
-                sl
-                    .setLimits(0, 5000, 25)
-                    .setDynamicTooltip()
-                    .setValue(this.plugin.settings.placeDetectionMaxSpreadKm2)
-                    .onChange(async (val) => {
-                        this.plugin.settings.placeDetectionMaxSpreadKm2 = val;
-                        await this.plugin.saveSettings();
-                    }),
-            );
+            .addText((component) => {
+                component
+                    .setValue(
+                        this.plugin.settings.placeDetectionMaxSpreadKm2.toString(),
+                    )
+                    .onChange(async (value: string) => {
+                        const numValue = parseFloat(value);
+                        if (!isNaN(numValue) && numValue >= 0) {
+                            this.plugin.settings.placeDetectionMaxSpreadKm2 =
+                                numValue;
+                            await this.plugin.saveSettings();
+                        }
+                    });
+            });
 
         new Setting(containerEl)
             .setName('Cache TTL (days)')
