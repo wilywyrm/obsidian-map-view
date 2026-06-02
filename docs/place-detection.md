@@ -4,7 +4,7 @@ Place Detection scans your notes for plain-text place names and converts them in
 
 ## What it does
 
-Place Detection finds unlinked place names in your note content and replaces them with `[Name, Full Address](geo:lat,lng)` inline links that Map View can render on the map. Matches that fall below a confidence threshold get a `❓` suffix so you know to double-check them. Already-annotated links are left untouched, so re-running the command is always safe.
+Place Detection finds unlinked place names in your note content and replaces them with `[Name, Full Address](geo:lat,lng)` inline links that Map View can render on the map. Detection uses an NLP engine (compromise.js) to identify proper place names; structural patterns like bold text, list items, and Markdown links act as emphasis signals that boost detection confidence. Matches that fall below a confidence threshold are not geocoded at all, and matches whose geocoding candidates are geographically spread get a `❓` suffix so you know to double-check them. Already-annotated links are left untouched, so re-running the command is always safe.
 
 ## Enabling the commands
 
@@ -36,7 +36,9 @@ Day 1: Eiffel Tower, Café de Flore, Louvre.
 Day 1: [Eiffel Tower, 5 Av. Anatole France, Paris, France](geo:48.85,2.29), [Café de Flore, 172 Bd Saint-Germain, Paris, France](geo:48.85,2.33), [Louvre, Rue de Rivoli, Paris, France](geo:48.86,2.34).
 ```
 
-When a match is uncertain (the top result's importance score is below `placeDetectionMinImportance`, or the gap between the top two results is smaller than `placeDetectionAmbiguityThreshold`), the link gets a `❓` suffix:
+Heading text (`# Title`, `## Section`) is never extracted as a place name, regardless of what it contains.
+
+When a match is uncertain, the link gets a `❓` suffix. Uncertainty is measured by how geographically spread the geocoding candidates are: if the bounding box of all returned candidates exceeds `placeDetectionMaxSpreadKm2`, the name is considered ambiguous. A tight cluster (all results in the same neighborhood) indicates confident identification; dispersed candidates (spread across different cities or countries) indicate the name is ambiguous.
 
 ```markdown
 [Springfield, Illinois, USA](geo:39.80,−89.64)❓
@@ -83,6 +85,8 @@ Place Detection can bias geocoding toward a geographic region without you having
 ### `_placecontext.md`
 
 Drop a file named `_placecontext.md` into any folder. Its content (or a `placeContext` frontmatter field) sets the geocoding context for every note in that folder and all subfolders, unless overridden closer to the note.
+
+When you set a plain string like `Tokyo, Japan`, the plugin automatically geocodes that string to obtain the region's bounding box, which is then used as a geographic constraint on all place searches in that folder. You don't need to provide coordinates manually. If you specify an explicit `viewbox` in structured context, it is used directly with `bounded=1` (hard exclusion of results outside the box).
 
 The context value can be a plain string (treated as a free-form query) or a YAML object with explicit fields:
 
@@ -152,15 +156,15 @@ Without `nocascade`, the Paris folder context would bias the geocoder toward Fra
 
 All settings live under **Settings → Map View → Place Detection**.
 
-| Setting                             | Default                      | Description                                                                                                          |
-| ----------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `placeDetectionProvider`            | `'osm'`                      | Geocoding backend. `'osm'` uses Nominatim; `'photon'` uses Photon/Komoot.                                            |
-| `placeDetectionPhotonUrl`           | `'https://photon.komoot.io'` | Base URL for the Photon provider. Change this to use a self-hosted instance.                                         |
-| `placeDetectionAmbiguityThreshold`  | `0.2`                        | Minimum importance-score gap between the top two results. If the gap is smaller than this, the match is marked `❓`. |
-| `placeDetectionMinImportance`       | `0.5`                        | Minimum importance score for the top result. Results below this are marked `❓`.                                     |
-| `placeDetectionCacheTtlDays`        | `7`                          | How many days a geocoding result is cached locally. Cached results skip the network entirely.                        |
-| `placeDetectionFolderWarnThreshold` | `10`                         | Number of Markdown files in a folder that triggers a confirmation dialog before the folder command runs.             |
-| `placeDetectionMaxNoteChars`        | `100000`                     | Notes larger than this character count are skipped. Prevents accidental processing of very large files.              |
+| Setting                             | Default                      | Description                                                                                                                                                |
+| ----------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `placeDetectionProvider`            | `'osm'`                      | Geocoding backend. `'osm'` uses Nominatim; `'photon'` uses Photon/Komoot.                                                                                  |
+| `placeDetectionPhotonUrl`           | `'https://photon.komoot.io'` | Base URL for the Photon provider. Change this to use a self-hosted instance.                                                                               |
+| `placeDetectionMinConfidence`       | `0.7`                        | Detection confidence required before geocoding is attempted. Raise this to reduce false positives; lower it to detect more places at the cost of accuracy. |
+| `placeDetectionMaxSpreadKm2`        | `100`                        | If the bounding box of all geocoding candidates exceeds this area (km²), the result gets a `❓`. 100 km² is roughly a 10×10 km urban area.                 |
+| `placeDetectionCacheTtlDays`        | `7`                          | How many days a geocoding result is cached locally. Cached results skip the network entirely.                                                              |
+| `placeDetectionFolderWarnThreshold` | `10`                         | Number of Markdown files in a folder that triggers a confirmation dialog before the folder command runs.                                                   |
+| `placeDetectionMaxNoteChars`        | `100000`                     | Notes larger than this character count are skipped. Prevents accidental processing of very large files.                                                    |
 
 ## Geocoding providers
 
@@ -196,7 +200,7 @@ Do not use the public Nominatim instance for bulk or automated workflows beyond 
 
 ## Limitations
 
-- **Common English words.** The place-name detector uses heuristics and may miss places whose names are also common English words (e.g. "Bath", "Nice", "Reading"). Use `❓` review or pre-annotate with `[Name](geo:)` to handle these.
+- **Plain prose without structural emphasis.** Places detected only by the NLP engine in plain prose (no bold, list, or link emphasis) are filtered out by the confidence threshold. Use `[Name](geo:)` manual annotation or put place names in a list or bold for reliable detection of ambiguous English words like "Bath", "Nice", or "Reading".
 - **English-only address output.** Geocoded addresses are returned in English regardless of the place's local language. This is a limitation of the Nominatim and Photon APIs.
 - **CJK place names.** Chinese, Japanese, and Korean place names are not reliably detected by the current heuristics. Pre-annotate them manually or use the `[Name](geo:?q=...)` form.
 - **Folder operations on large folders.** Processing more than `placeDetectionFolderWarnThreshold` files at once triggers a confirmation dialog. There's no background/async mode; Obsidian may feel unresponsive during a large run.

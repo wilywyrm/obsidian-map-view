@@ -31,23 +31,27 @@ You can pre-annotate a link before running the command, or override how a specif
 
 A `_placecontext.md` file in any folder sets a geocoding bias (country, viewbox, free-form query) for every note in that folder and its subfolders. Notes can also set `placeContext` in their own frontmatter to override the folder context. Contexts from parent folders are concatenated outward-to-inward, so a note in `Journal/2024/Paris/` inherits the chain `Europe → France → Paris, France` automatically.
 
+Context-aware geocoding: when a `_placecontext.md` file contains a plain string like `Tokyo, Japan`, the plugin automatically geocodes that string to derive Tokyo's bounding box, which is then used as a geographic constraint on all place searches in that folder. No manual coordinate entry needed. If you specify an explicit `viewbox` in structured context, it is used directly with `bounded=1` (hard exclusion of results outside the box).
+
 ### Geocode cache and rate-limit queue
 
-All geocoding results are cached on disk for 7 days. Requests are queued at 1 req/sec to comply with Nominatim's usage policy. The cache survives plugin restarts and is shared across both commands.
+1 req/sec rate-limit queue + 7-day persistent cache. All geocoding results are cached on disk for 7 days. Requests are queued at 1 req/sec to comply with Nominatim's usage policy. The cache survives plugin restarts and is shared across both commands.
 
 ### Geocoding providers
 
 - **OpenStreetMap / Nominatim** — reuses the existing `GeoSearcher` infrastructure already in Map View.
 - **Photon** (new) — fetched via Obsidian's `requestUrl` API, no additional dependency.
 
-### NLP detection
+### NLP detection with emphasis-span boost
 
 Place names are detected in two passes using `compromise.js`:
 
-- **Pass A** — `#Place` tags: cities, countries, regions, landmarks.
-- **Pass B** — `#ProperNoun+` sequences not already captured in Pass A. This catches romanized Japanese place names (Shinjuku, Kyoto) and other proper-noun place names that compromise doesn't classify as `#Place`.
+- **Pass A** — `#Place` tags: cities, countries, regions, landmarks. Confidence: 0.7 alone, 1.0 inside a structural emphasis span.
+- **Pass B** — `#ProperNoun+` sequences not already captured in Pass A. This catches romanized Japanese place names (Shinjuku, Kyoto) and other proper-noun place names that compromise doesn't classify as `#Place`. Confidence: 0.4 alone (filtered), 0.7 inside emphasis (geocoded).
 
-Structural patterns (Markdown headings that look like itinerary entries, manual `geo:` annotations) are resolved before NLP runs, so they're never double-processed.
+Structural patterns — bold text, list items, and Markdown links — act as _emphasis signals_ rather than place detectors. Only places identified by the NLP detector within these emphasis regions are extracted, getting a +0.3 confidence boost. So `- Shibuya` in a list yields a confident detection (Pass B 0.4 + list emphasis 0.3 = 0.7), while `- the cafe` does not (compromise fails to tag it as a proper noun). Heading text (`# Title`, `## Section`) is excluded entirely and never extracted as a place name.
+
+Places whose detection confidence falls below `placeDetectionMinConfidence` (default 0.7) are not geocoded at all. Manual `[Name](geo:)` annotations always bypass this threshold and are always geocoded.
 
 ## What's NOT new
 
@@ -72,7 +76,7 @@ If you use the Photon provider instead, Nominatim's policy does not apply, thoug
 
 These are real limitations in v1, not planned features:
 
-- **Common English words that are also place names** (Reading, Bath, Nice, Deal) are often missed by the NLP detector because `compromise` classifies them as ordinary words. Use `[Name](geo:)` manual annotation for these, or add a `❓` yourself and geocode manually.
+- **Plain prose without structural emphasis.** Places detected only by the NLP engine (compromise) in plain prose without bold, list, or link emphasis are filtered out by the confidence threshold. Use `[Name](geo:)` manual annotation or put place names in a list or bold for reliable detection of ambiguous English words like "Bath", "Nice", or "Reading".
 - **Address output is English-only** in v1. The geocoder returns whatever Nominatim or Photon provides, which defaults to English display names. Multi-language `Accept-Language` support is planned as a follow-up.
 - **CJK characters are not supported** by the NLP detector. Romanized Japanese (Shinjuku, Asakusa) works via the `#ProperNoun+` pass; kanji/kana do not.
 - **No auto-detection on file open.** The commands are always manual. There's no background watcher that annotates notes as you type or open them.
