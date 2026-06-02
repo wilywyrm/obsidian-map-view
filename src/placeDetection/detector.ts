@@ -61,14 +61,18 @@ export function detectPlaces(options: DetectionRunOptions): DetectedPlace[] {
     const zones = computeExclusionZones(options.content);
     if (options.cancellationToken.cancelled) return finalize();
 
-    const structural = detectStructural(options.content, zones);
-    accumulated.push(...structural);
+    const { places: structuralPlaces, emphasisSpans } = detectStructural(
+        options.content,
+        zones,
+    );
+    accumulated.push(...structuralPlaces);
     if (options.cancellationToken.cancelled) return finalize();
 
     const nlp = detectByCompromise(
         options.content,
         zones,
-        structural.map((p) => p.span),
+        structuralPlaces.map((p) => p.span),
+        emphasisSpans,
     );
     accumulated.push(...nlp);
     if (options.cancellationToken.cancelled) return finalize();
