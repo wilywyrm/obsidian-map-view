@@ -2,16 +2,9 @@ import type { GeocodeResult, UncertaintyReason } from './types';
 
 export function scoreUncertainty(
     result: GeocodeResult | null,
-    ambiguityThreshold: number,
-    minImportance: number,
+    maxSpreadKm2: number,
 ): UncertaintyReason {
     if (result === null) return null;
-    if (result.importance < minImportance) return 'low-importance';
-    if (
-        result.rawSecondImportance !== undefined &&
-        result.importance - result.rawSecondImportance < ambiguityThreshold
-    ) {
-        return 'ambiguous';
-    }
+    if (result.spreadBboxAreaKm2 > maxSpreadKm2) return 'ambiguous';
     return null;
 }
