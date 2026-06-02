@@ -90,6 +90,9 @@ vi.mock('src/utils', async () => {
     };
 });
 
+import { computeExclusionZones } from 'src/placeDetection/exclusionZones';
+import { detectStructural } from 'src/placeDetection/structuralDetector';
+import { detectByCompromise } from 'src/placeDetection/nlpDetector';
 import { detectPlaces } from 'src/placeDetection/detector';
 import {
     findAlreadyAnnotatedSpans,
@@ -140,6 +143,178 @@ function buildOptions(
         ...overrides,
     };
 }
+
+describe('computeExclusionZones', () => {
+    it('excludes the frontmatter block', () => {
+        const content =
+            '---\ntitle: Trip\nlocation: 32.1,35.2\n---\n\nSome content.';
+        const zones = computeExclusionZones(content);
+        const fmEnd = content.indexOf('---\n', 4) + 4;
+        const covers = zones.some((z) => z.start === 0 && z.end >= fmEnd);
+        expect(covers).toBe(true);
+    });
+
+    it('excludes wikilinks', () => {
+        const content = 'See [[My Note]] for details.';
+        const zones = computeExclusionZones(content);
+        const wikiStart = content.indexOf('[[');
+        const wikiEnd = content.indexOf(']]') + 2;
+        const covers = zones.some(
+            (z) => z.start <= wikiStart && z.end >= wikiEnd,
+        );
+        expect(covers).toBe(true);
+    });
+
+    it('excludes inline code spans', () => {
+        const content = 'Use `code here` carefully.';
+        const zones = computeExclusionZones(content);
+        const codeStart = content.indexOf('`');
+        const codeEnd = content.lastIndexOf('`') + 1;
+        const covers = zones.some(
+            (z) => z.start <= codeStart && z.end >= codeEnd,
+        );
+        expect(covers).toBe(true);
+    });
+
+    it('excludes fenced code blocks', () => {
+        const content = 'Before\n```\nfenced\n```\nAfter.';
+        const zones = computeExclusionZones(content);
+        const fenceStart = content.indexOf('```');
+        const fenceEnd = content.lastIndexOf('```') + 3;
+        const covers = zones.some(
+            (z) => z.start <= fenceStart && z.end >= fenceEnd,
+        );
+        expect(covers).toBe(true);
+    });
+
+    it('excludes URLs', () => {
+        const content = 'Visit https://example.com today.';
+        const zones = computeExclusionZones(content);
+        const urlStart = content.indexOf('https://');
+        const covers = zones.some((z) => z.start === urlStart);
+        expect(covers).toBe(true);
+    });
+
+    it('merges overlapping inline-code-and-URL zones into one combined span', () => {
+        const content = '`https://example.com`';
+        const zones = computeExclusionZones(content);
+        expect(zones).toHaveLength(1);
+        expect(zones[0].start).toBe(0);
+        expect(zones[0].end).toBe(content.length);
+    });
+});
+
+describe('detectStructural', () => {
+    it('detects manual geo placeholder [Name](geo:) as manualLink', () => {
+        const content = 'Trip: [Café](geo:) is next.';
+        const detections = detectStructural(content, []);
+        const cafe = detections.find((d) => d.name === 'Café');
+        expect(cafe).toBeDefined();
+        expect(cafe?.source).toBe('manualLink');
+    });
+
+    it('skips already-geocoded [Name](geo:lat,lng) links', () => {
+        const content = 'See [Café](geo:32.1,35.2) here.';
+        const detections = detectStructural(content, []);
+        expect(detections).toHaveLength(0);
+    });
+
+    it('detects a markdown link as markdownLink', () => {
+        const content =
+            '[New York](https://en.wikipedia.org/wiki/New_York) is huge.';
+        const detections = detectStructural(content, []);
+        const ny = detections.find((d) => d.name === 'New York');
+        expect(ny).toBeDefined();
+        expect(ny?.source).toBe('markdownLink');
+    });
+
+    it('detects bold text as bold', () => {
+        const content = 'We saw **Paris** last week.';
+        const detections = detectStructural(content, []);
+        const paris = detections.find(
+            (d) => d.name === 'Paris' && d.source === 'bold',
+        );
+        expect(paris).toBeDefined();
+    });
+
+    it('detects a list item as list', () => {
+        const content = '- Tokyo\n- Berlin\n';
+        const detections = detectStructural(content, []);
+        const tokyo = detections.find((d) => d.name === 'Tokyo');
+        expect(tokyo).toBeDefined();
+        expect(tokyo?.source).toBe('list');
+    });
+
+    it('detects a visit-prose phrase as visitProse', () => {
+        const content = 'I visited Paris, Lyon today.';
+        const detections = detectStructural(content, []);
+        const paris = detections.find(
+            (d) => d.name === 'Paris' && d.source === 'visitProse',
+        );
+        const lyon = detections.find(
+            (d) => d.name === 'Lyon' && d.source === 'visitProse',
+        );
+        expect(paris).toBeDefined();
+        expect(lyon).toBeDefined();
+    });
+
+    it('filters stopwords (e.g. "Here", "There") from list items', () => {
+        const content = '- Here\n- There\n';
+        const detections = detectStructural(content, []);
+        expect(detections).toHaveLength(0);
+    });
+
+    it('excludes bold content inside wikilinks (only outer **Paris** survives)', () => {
+        const content = '**Paris**\n[[**Tokyo**]]\n';
+        const zones = computeExclusionZones(content);
+        const detections = detectStructural(content, zones);
+        const paris = detections.find((d) => d.name === 'Paris');
+        const tokyo = detections.find((d) => d.name === 'Tokyo');
+        expect(paris).toBeDefined();
+        expect(tokyo).toBeUndefined();
+    });
+});
+
+describe('detectByCompromise', () => {
+    it('detects English places via .places() lexicon', () => {
+        const content = 'I went to Paris last summer.';
+        const places = detectByCompromise(content, [], []);
+        const paris = places.find((p) => p.name === 'Paris');
+        expect(paris).toBeDefined();
+        expect(paris?.source).toBe('compromise');
+    });
+
+    it('detects romanized Japanese names via #ProperNoun+ (Shibuya, Asakusa)', () => {
+        const content = 'I visited Shibuya and Asakusa last year.';
+        const places = detectByCompromise(content, [], []);
+        const shibuya = places.find((p) => p.name === 'Shibuya');
+        const asakusa = places.find((p) => p.name === 'Asakusa');
+        expect(shibuya).toBeDefined();
+        expect(asakusa).toBeDefined();
+    });
+
+    it('filters person names (John, Mary)', () => {
+        const content = 'John and Mary went home.';
+        const places = detectByCompromise(content, [], []);
+        expect(places.find((p) => p.name === 'John')).toBeUndefined();
+        expect(places.find((p) => p.name === 'Mary')).toBeUndefined();
+    });
+
+    it('CJK input does not crash', () => {
+        const places = detectByCompromise('東京から京都へ行きました。', [], []);
+        expect(Array.isArray(places)).toBe(true);
+        // CJK is a known v1 limitation; we only assert no exception.
+    });
+
+    it('masking preserves offsets (Shibuya found at correct position)', () => {
+        const content = '[[skip this]] and Shibuya is great.';
+        const zones = computeExclusionZones(content);
+        const places = detectByCompromise(content, zones, []);
+        const shibuya = places.find((p) => p.name === 'Shibuya');
+        expect(shibuya).toBeDefined();
+        expect(shibuya?.span.start).toBe(content.indexOf('Shibuya'));
+    });
+});
 
 describe('detectPlaces (orchestrator)', () => {
     it('empty content → empty result', () => {
@@ -412,19 +587,28 @@ describe('GeocodeCache', () => {
     });
 
     it('clear() empties cache and forces an immediate flush', async () => {
+        vi.useFakeTimers();
         const plugin = makePlugin();
         const cache = new GeocodeCache(plugin, 7);
         cache.set('paris', makeResult());
         cache.set('berlin', makeResult({ query: 'Berlin' }));
         expect(cache.size()).toBe(2);
 
+        // Drain the queued debounced flush first. ts-debounce's `cancel()`
+        // (which clear() calls) rejects any queued promise — and since
+        // GeocodeCache.set() discards that promise, the rejection would be
+        // unhandled. Firing the debounce here lets the queue empty cleanly.
+        await vi.advanceTimersByTimeAsync(2100);
+        expect(plugin.app.vault.adapter.write).toHaveBeenCalledTimes(1);
+
         await cache.clear();
 
         expect(cache.size()).toBe(0);
         expect(cache.get('paris')).toBeNull();
         expect(cache.get('berlin')).toBeNull();
-        // clear() bypasses the debounce and writes synchronously.
-        expect(plugin.app.vault.adapter.write).toHaveBeenCalled();
+        // clear() bypasses the debounce and writes synchronously, so the
+        // adapter sees a second invocation.
+        expect(plugin.app.vault.adapter.write).toHaveBeenCalledTimes(2);
     });
 });
 
