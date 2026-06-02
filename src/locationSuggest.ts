@@ -137,7 +137,12 @@ export class LocationSuggest extends EditorSuggest<SuggestInfo> {
 
     async doSearch(context: EditorSuggestContext): Promise<SuggestInfo[]> {
         let suggestions: SuggestInfo[] = [];
-        const searchResults = await this.searcher.search(context.query);
+        const query = utils.applyGeoContextBias(
+            context.query,
+            context.file,
+            this.app,
+        );
+        const searchResults = await this.searcher.search(query);
         for (const result of searchResults)
             suggestions.push({
                 ...result,
@@ -151,7 +156,8 @@ export class LocationSuggest extends EditorSuggest<SuggestInfo> {
         let resultString = '';
         const selectionLines = editor.getSelection().split('\n');
         for (const line of selectionLines) {
-            const results = await this.searcher.search(line);
+            const query = utils.applyGeoContextBias(line, file, this.app);
+            const results = await this.searcher.search(query);
             if (results && results.length > 0) {
                 const firstResult = results[0];
                 const location = firstResult.location;

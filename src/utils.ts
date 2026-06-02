@@ -263,6 +263,19 @@ export async function verifyOrAddFrontMatterForInline(
     return await verifyOrAddFrontMatter(app, file, 'locations', '');
 }
 
+export function applyGeoContextBias(
+    query: string,
+    file: TFile | null,
+    app: App,
+): string {
+    if (!file) return query;
+    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+    const context = frontmatter?.geoContext;
+    if (typeof context !== 'string' || context.trim().length === 0)
+        return query;
+    return `${query}, ${context.trim()}`;
+}
+
 /**
  * Update the inline geolocation
  * @param app The Obsidian Editor instance
