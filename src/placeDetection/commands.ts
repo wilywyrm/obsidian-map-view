@@ -96,6 +96,18 @@ export async function processFileForPlaceDetection(
 
     const fileContext = await resolveContext(file, plugin.app);
 
+    // Informational warning when no context could be derived from the
+    // file's vault path, frontmatter, or inline tags. Geocoding still
+    // proceeds, but match quality is typically worse without a regional
+    // bias.
+    if (
+        !fileContext.query &&
+        !fileContext.countrycodes &&
+        !fileContext.viewbox
+    ) {
+        new Notice('No place context detected, specify for best results', 5000);
+    }
+
     const candidates = detectPlaces({
         filePath: file.path,
         content,
@@ -127,6 +139,14 @@ export async function processFileForPlaceDetection(
         }
 
         const detected = newCandidates[i];
+
+        if (
+            detected.confidence <
+            plugin.settings.placeDetectionMinCandidateConfidence
+        ) {
+            continue;
+        }
+
         const query = detected.query ?? detected.name;
 
         // `manualLink` candidates can carry URI-style overrides
@@ -155,8 +175,7 @@ export async function processFileForPlaceDetection(
 
         const uncertainty = scoreUncertainty(
             geocode,
-            plugin.settings.placeDetectionAmbiguityThreshold,
-            plugin.settings.placeDetectionMinImportance,
+            plugin.settings.placeDetectionMaxSpreadKm2,
         );
 
         annotationCandidates.push({
@@ -377,17 +396,23 @@ export function makeFolderCommand(plugin: MapViewPlugin): Command {
             plugin._placeDetectionCancelToken = cancelToken;
 
             const notice = new Notice('', 0);
+            // Obsidian's default `messageEl` lays children out inline, which
+            // clips the Stop button below the single-line progress text.
+            // Forcing a flex column stacks the progress text and button so
+            // both remain visible.
+            notice.messageEl.style.cssText =
+                'display: flex; flex-direction: column; gap: 6px;';
             notice.messageEl.empty();
             const progressEl = notice.messageEl.createSpan({
                 text: `Processing 0/${files.length}`,
             });
-            notice.messageEl.createEl('br');
             const stopBtn = notice.messageEl.createEl('button', {
                 text: 'Stop',
             });
-            stopBtn.style.cssText = 'margin-top: 6px; padding: 2px 12px;';
+            stopBtn.style.cssText =
+                'padding: 2px 12px; cursor: pointer; align-self: flex-start;';
             stopBtn.addEventListener('click', () => {
-                cancelToken.cancelled = true;
+                plugin._placeDetectionCancelToken!.cancelled = true;
                 stopBtn.disabled = true;
                 stopBtn.textContent = 'Stopping…';
             });
