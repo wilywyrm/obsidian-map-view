@@ -73,13 +73,6 @@ vi.mock('obsidian', async () => {
     };
 });
 
-// Mock the GeoSearcher class — the OSM dispatch path in geocoder.ts constructs
-// it and calls `.search(...)`. Tests that exercise the OSM branch install a
-// per-test implementation via `MockedGeoSearcher.mockImplementation(...)`.
-vi.mock('../src/geosearch', () => ({
-    GeoSearcher: vi.fn(),
-}));
-
 // Bypass the real `verifyOrAddFrontMatterForInline` (it inspects vault adapter
 // internals); the place-detection callback only cares that it doesn't throw.
 vi.mock('src/utils', async () => {
@@ -112,7 +105,6 @@ import { RateLimitQueue } from 'src/placeDetection/rateLimitQueue';
 import { formatAddress } from 'src/placeDetection/addressFormatter';
 import { scoreUncertainty } from 'src/placeDetection/uncertaintyScorer';
 import { Geocoder } from 'src/placeDetection/geocoder';
-import { GeoSearcher } from '../src/geosearch';
 import type {
     AnnotationCandidate,
     DetectedPlace,
@@ -128,7 +120,6 @@ const recurseHook = (obsidianMock as any).__recurseHook as {
 };
 
 const mockedRequestUrl = vi.mocked(requestUrl);
-const MockedGeoSearcher = vi.mocked(GeoSearcher);
 
 // Helper: build a fully-typed options object with sane defaults.
 function buildOptions(
@@ -207,71 +198,86 @@ describe('computeExclusionZones', () => {
 describe('detectStructural', () => {
     it('detects manual geo placeholder [Name](geo:) as manualLink', () => {
         const content = 'Trip: [Café](geo:) is next.';
-        const detections = detectStructural(content, []);
-        const cafe = detections.find((d) => d.name === 'Café');
+        const { places } = detectStructural(content, []);
+        const cafe = places.find((d) => d.name === 'Café');
         expect(cafe).toBeDefined();
         expect(cafe?.source).toBe('manualLink');
     });
 
     it('skips already-geocoded [Name](geo:lat,lng) links', () => {
         const content = 'See [Café](geo:32.1,35.2) here.';
-        const detections = detectStructural(content, []);
-        expect(detections).toHaveLength(0);
+        const { places } = detectStructural(content, []);
+        expect(places).toHaveLength(0);
     });
 
-    it('detects a markdown link as markdownLink', () => {
+    it('captures a markdown link inner text in emphasisSpans, not in places', () => {
         const content =
             '[New York](https://en.wikipedia.org/wiki/New_York) is huge.';
-        const detections = detectStructural(content, []);
-        const ny = detections.find((d) => d.name === 'New York');
-        expect(ny).toBeDefined();
-        expect(ny?.source).toBe('markdownLink');
+        const { places, emphasisSpans } = detectStructural(content, []);
+        expect(places.find((d) => d.name === 'New York')).toBeUndefined();
+        const start = content.indexOf('New York');
+        const end = start + 'New York'.length;
+        expect(
+            emphasisSpans.some((s) => s.start === start && s.end === end),
+        ).toBe(true);
     });
 
-    it('detects bold text as bold', () => {
+    it('captures bold inner text in emphasisSpans, not in places', () => {
         const content = 'We saw **Paris** last week.';
-        const detections = detectStructural(content, []);
-        const paris = detections.find(
-            (d) => d.name === 'Paris' && d.source === 'bold',
-        );
-        expect(paris).toBeDefined();
+        const { places, emphasisSpans } = detectStructural(content, []);
+        expect(places.find((d) => d.name === 'Paris')).toBeUndefined();
+        const start = content.indexOf('Paris');
+        const end = start + 'Paris'.length;
+        expect(
+            emphasisSpans.some((s) => s.start === start && s.end === end),
+        ).toBe(true);
     });
 
-    it('detects a list item as list', () => {
+    it('captures list-item text in emphasisSpans, not in places', () => {
         const content = '- Tokyo\n- Berlin\n';
-        const detections = detectStructural(content, []);
-        const tokyo = detections.find((d) => d.name === 'Tokyo');
-        expect(tokyo).toBeDefined();
-        expect(tokyo?.source).toBe('list');
+        const { places, emphasisSpans } = detectStructural(content, []);
+        expect(places.find((d) => d.name === 'Tokyo')).toBeUndefined();
+        const tokyoStart = content.indexOf('Tokyo');
+        const tokyoEnd = tokyoStart + 'Tokyo'.length;
+        expect(
+            emphasisSpans.some(
+                (s) => s.start <= tokyoStart && s.end >= tokyoEnd,
+            ),
+        ).toBe(true);
     });
 
     it('detects a visit-prose phrase as visitProse', () => {
         const content = 'I visited Paris, Lyon today.';
-        const detections = detectStructural(content, []);
-        const paris = detections.find(
+        const { places } = detectStructural(content, []);
+        const paris = places.find(
             (d) => d.name === 'Paris' && d.source === 'visitProse',
         );
-        const lyon = detections.find(
+        const lyon = places.find(
             (d) => d.name === 'Lyon' && d.source === 'visitProse',
         );
         expect(paris).toBeDefined();
         expect(lyon).toBeDefined();
     });
 
-    it('filters stopwords (e.g. "Here", "There") from list items', () => {
-        const content = '- Here\n- There\n';
-        const detections = detectStructural(content, []);
-        expect(detections).toHaveLength(0);
+    it('filters stopwords (e.g. "Here", "There") from visit-prose places', () => {
+        const content = 'I visited Here, There today.';
+        const { places } = detectStructural(content, []);
+        expect(places.find((p) => p.name === 'Here')).toBeUndefined();
+        expect(places.find((p) => p.name === 'There')).toBeUndefined();
     });
 
-    it('excludes bold content inside wikilinks (only outer **Paris** survives)', () => {
+    it('emphasisSpans capture bold outside wikilinks; places stay empty', () => {
         const content = '**Paris**\n[[**Tokyo**]]\n';
         const zones = computeExclusionZones(content);
-        const detections = detectStructural(content, zones);
-        const paris = detections.find((d) => d.name === 'Paris');
-        const tokyo = detections.find((d) => d.name === 'Tokyo');
-        expect(paris).toBeDefined();
-        expect(tokyo).toBeUndefined();
+        const { places, emphasisSpans } = detectStructural(content, zones);
+        expect(places).toHaveLength(0);
+        const parisStart = content.indexOf('Paris');
+        const parisEnd = parisStart + 'Paris'.length;
+        expect(
+            emphasisSpans.some(
+                (s) => s.start === parisStart && s.end === parisEnd,
+            ),
+        ).toBe(true);
     });
 });
 
@@ -332,34 +338,32 @@ describe('detectPlaces (orchestrator)', () => {
         expect(names.some((n) => n.includes('Tokyo'))).toBe(true);
     });
 
-    it('same span detected by structural and NLP → structural wins', () => {
-        // **Berlin** is bold (structural). compromise will also surface "Berlin".
-        // After dedup, the kept entry should be the structural one (source !== 'compromise').
-        const content = 'Visit **Berlin** next week.';
+    it('manualLink at a span masks NLP and survives as the sole entry', () => {
+        const content = 'Visit [Berlin](geo:) next week.';
         const result = detectPlaces(buildOptions(content));
-        const berlinEntries = result.filter((p) => p.name.includes('Berlin'));
+        const berlinEntries = result.filter((p) => p.name === 'Berlin');
         expect(berlinEntries.length).toBe(1);
-        expect(berlinEntries[0].source).not.toBe('compromise');
+        expect(berlinEntries[0].source).toBe('manualLink');
+        expect(berlinEntries[0].confidence).toBe(1.0);
     });
 
-    it('source priority: markdownLink beats list on overlapping span tie', () => {
-        // A list item containing a markdown link covers the same span as the link.
-        // markdownLink has confidence 0.85 vs list 0.55, so markdownLink wins.
-        const content = '- [Madrid](https://example.com/madrid)\n';
+    it('manualLink with URI override wins over any overlapping NLP candidate', () => {
+        const content = '- [Madrid](geo:?q=Madrid+Spain)\n';
         const result = detectPlaces(buildOptions(content));
         const madrid = result.find((p) => p.name === 'Madrid');
         expect(madrid).toBeDefined();
-        expect(madrid?.source).toBe('markdownLink');
+        expect(madrid?.source).toBe('manualLink');
+        expect(madrid?.confidence).toBe(1.0);
     });
 
-    it('source priority: list beats compromise on overlapping span tie', () => {
-        // A bare proper-noun list item is detected by both list-detector and compromise.
-        // list has confidence 0.55 vs compromise lower; list should be kept.
+    it('emphasisSpan from a list item boosts an overlapping compromise candidate', () => {
         const content = '- Amsterdam\n';
         const result = detectPlaces(buildOptions(content));
         const amsterdam = result.find((p) => p.name === 'Amsterdam');
         expect(amsterdam).toBeDefined();
-        expect(amsterdam?.source).not.toBe('compromise');
+        expect(amsterdam?.source).toBe('compromise');
+        // Pass A (0.7) + emphasis-span boost (+0.3) → confidence ≥ 1.0.
+        expect(amsterdam?.confidence).toBeGreaterThanOrEqual(1.0);
     });
 
     it('cancellation token check: returns array (possibly empty) quickly when cancelled before call', () => {
@@ -503,7 +507,7 @@ describe('GeocodeCache', () => {
         query: 'Paris',
         lat: 48.85,
         lng: 2.29,
-        importance: 0.9,
+        spreadBboxAreaKm2: 0,
         address: { displayName: 'Paris, France' },
         provider: 'osm',
         ...overrides,
@@ -770,35 +774,34 @@ describe('scoreUncertainty', () => {
         query: 'Paris',
         lat: 48.85,
         lng: 2.29,
-        importance: 0.9,
+        spreadBboxAreaKm2: 0,
         address: {},
         provider: 'osm',
         ...overrides,
     });
 
     it('null result → null (no uncertainty if no result)', () => {
-        expect(scoreUncertainty(null, 0.2, 0.5)).toBeNull();
+        expect(scoreUncertainty(null, 1000)).toBeNull();
     });
 
-    it('importance below minImportance → "low-importance"', () => {
-        const r = make({ importance: 0.3 });
-        expect(scoreUncertainty(r, 0.2, 0.5)).toBe('low-importance');
+    it('spreadBboxAreaKm2 above maxSpreadKm2 → "ambiguous"', () => {
+        const r = make({ spreadBboxAreaKm2: 5000 });
+        expect(scoreUncertainty(r, 1000)).toBe('ambiguous');
     });
 
-    it('close runner-up (within ambiguityThreshold) → "ambiguous"', () => {
-        const r = make({ importance: 0.8, rawSecondImportance: 0.7 });
-        expect(scoreUncertainty(r, 0.2, 0.5)).toBe('ambiguous');
+    it('spreadBboxAreaKm2 equal to maxSpreadKm2 → null (strictly greater)', () => {
+        const r = make({ spreadBboxAreaKm2: 1000 });
+        expect(scoreUncertainty(r, 1000)).toBeNull();
     });
 
-    it('confident hit (high importance, no close runner-up) → null', () => {
-        const r = make({ importance: 0.9, rawSecondImportance: 0.3 });
-        expect(scoreUncertainty(r, 0.2, 0.5)).toBeNull();
+    it('confident hit (spread well below threshold) → null', () => {
+        const r = make({ spreadBboxAreaKm2: 10 });
+        expect(scoreUncertainty(r, 1000)).toBeNull();
     });
 
-    it('priority: low-importance is checked before ambiguous', () => {
-        // Below minImportance AND close to runner-up: low-importance wins.
-        const r = make({ importance: 0.3, rawSecondImportance: 0.25 });
-        expect(scoreUncertainty(r, 0.2, 0.5)).toBe('low-importance');
+    it('zero-spread result → null', () => {
+        const r = make({ spreadBboxAreaKm2: 0 });
+        expect(scoreUncertainty(r, 1000)).toBeNull();
     });
 });
 
@@ -839,7 +842,6 @@ describe('Geocoder', () => {
 
     beforeEach(() => {
         mockedRequestUrl.mockReset();
-        MockedGeoSearcher.mockReset();
     });
 
     it('cache hit returns provider="cache" and the queue is never touched', async () => {
@@ -849,7 +851,7 @@ describe('Geocoder', () => {
             query: 'paris',
             lat: 48.85,
             lng: 2.29,
-            importance: 0.9,
+            spreadBboxAreaKm2: 0,
             address: { displayName: 'Paris' },
             provider: 'osm',
         };
@@ -915,23 +917,24 @@ describe('Geocoder', () => {
         expect(cache.set).toHaveBeenCalledTimes(1);
     });
 
-    it('OSM dispatch routes through the mocked GeoSearcher', async () => {
-        const search = vi.fn().mockResolvedValue([
-            {
-                name: 'Paris',
-                location: { lat: 48.85, lng: 2.29 },
-                resultType: 'searchResult',
-            },
-            {
-                name: 'Paris, TX',
-                location: { lat: 33.66, lng: -95.55 },
-                resultType: 'searchResult',
-            },
-        ]);
-        // vi.fn() honours `new` only when the implementation is a regular
-        // function (or class) — arrow functions cannot be constructors.
-        MockedGeoSearcher.mockImplementation(function (this: any) {
-            this.search = search;
+    it('OSM dispatch calls requestUrl with a Nominatim URL and computes spread', async () => {
+        mockedRequestUrl.mockResolvedValue({
+            status: 200,
+            json: [
+                {
+                    lat: '48.85',
+                    lon: '2.29',
+                    display_name: 'Paris, France',
+                    address: { city: 'Paris', country: 'France' },
+                    boundingbox: ['48.80', '48.90', '2.25', '2.35'],
+                },
+                {
+                    lat: '33.66',
+                    lon: '-95.55',
+                    display_name: 'Paris, TX, USA',
+                    address: { city: 'Paris', country: 'USA' },
+                },
+            ],
         } as any);
         const plugin = makePlugin({
             placeDetectionProvider: 'osm',
@@ -944,13 +947,14 @@ describe('Geocoder', () => {
         const result = await geocoder.geocode('Paris');
 
         expect(queue.enqueue).toHaveBeenCalledTimes(1);
-        expect(search).toHaveBeenCalledTimes(1);
-        expect(mockedRequestUrl).not.toHaveBeenCalled();
+        expect(mockedRequestUrl).toHaveBeenCalledTimes(1);
+        const callArg = mockedRequestUrl.mock.calls[0][0] as { url: string };
+        expect(callArg.url).toContain('nominatim.openstreetmap.org/search');
+        expect(callArg.url).toContain('q=paris');
         expect(result?.provider).toBe('osm');
         expect(result?.lat).toBe(48.85);
         expect(result?.lng).toBe(2.29);
-        // rawSecondImportance is set when 2+ results come back.
-        expect(result?.rawSecondImportance).toBeDefined();
+        expect(result?.spreadBboxAreaKm2).toBeGreaterThan(0);
         expect(cache.set).toHaveBeenCalledTimes(1);
     });
 
@@ -1025,7 +1029,7 @@ function makeGeocode(overrides: Partial<GeocodeResult> = {}): GeocodeResult {
         query: overrides.query ?? 'test',
         lat: overrides.lat ?? 1.0,
         lng: overrides.lng ?? 2.0,
-        importance: overrides.importance ?? 0.7,
+        spreadBboxAreaKm2: overrides.spreadBboxAreaKm2 ?? 0,
         address: overrides.address ?? {},
         provider: overrides.provider ?? 'osm',
     };
@@ -1066,7 +1070,7 @@ function makePluginStub(
             makeGeocode({
                 lat: 1,
                 lng: 2,
-                importance: 0.8,
+                spreadBboxAreaKm2: 0,
                 address: { road: 'Main St', city: 'Town' },
             }));
     const vaultRead = opts.vaultRead ?? (async () => 'hello **Paris** world');
@@ -1174,16 +1178,16 @@ describe('buildAnnotation', () => {
         );
     });
 
-    it('low-importance uncertainty also yields a trailing ❓', () => {
+    it('ambiguous uncertainty also yields a trailing ❓', () => {
         const place = makePlace('Mobile');
         const geo = makeGeocode({
             lat: 30,
             lng: -88,
             address: { city: 'Mobile' },
         });
-        expect(
-            buildAnnotation(place, geo, 'low-importance').endsWith(' ❓'),
-        ).toBe(true);
+        expect(buildAnnotation(place, geo, 'ambiguous').endsWith(' ❓')).toBe(
+            true,
+        );
     });
 });
 
@@ -1314,7 +1318,7 @@ describe('makeActiveNoteCommand', () => {
                 makeGeocode({
                     lat: 48.85,
                     lng: 2.35,
-                    importance: 0.9,
+                    spreadBboxAreaKm2: 0,
                     address: { city: 'Paris', country: 'France' },
                 }),
         });
@@ -1345,7 +1349,7 @@ describe('makeActiveNoteCommand', () => {
             provider: 'cache',
             lat: 45.76,
             lng: 4.83,
-            importance: 0.9,
+            spreadBboxAreaKm2: 0,
             address: { city: 'Lyon' },
         });
         const geocodeSpy = vi.fn().mockResolvedValue(cachedHit);
