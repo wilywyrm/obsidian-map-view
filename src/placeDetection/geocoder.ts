@@ -135,7 +135,9 @@ export class Geocoder {
             viewbox = explicitViewbox;
             bounded = true;
         } else if (!hasOverrideQuery && context?.query) {
-            const derived = await this.resolveContextBbox(context.query);
+            const derived = await this.resolveContextBbox(
+                context.bboxQuery ?? context.query,
+            );
             if (derived) {
                 viewbox = derived;
                 bounded = false;

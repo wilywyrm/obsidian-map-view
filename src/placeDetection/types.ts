@@ -36,7 +36,21 @@ export type PlaceContextValue = {
     viewbox?: [number, number, number, number];
 };
 
-export type ResolvedContext = PlaceContextValue;
+/**
+ * The cascade-resolved context handed to `Geocoder.geocode`. `query` is the
+ * full inner-first concatenation used as a search-hint suffix. `bboxQuery`
+ * is the *raw* innermost non-empty context string (note frontmatter if
+ * present, otherwise the deepest folder context's `query`) — kept separate
+ * so `resolveContextBbox` can geocode just the most-specific scope and
+ * return a tight bounding box, instead of widening the bbox by feeding it
+ * the full cascaded phrase.
+ */
+export interface ResolvedContext {
+    query?: string;
+    bboxQuery?: string;
+    countrycodes?: string;
+    viewbox?: [number, number, number, number];
+}
 
 export type GeocodeResult = {
     query: string;

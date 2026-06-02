@@ -44,25 +44,61 @@ function folderChainPaths(parent: TFolder | null | undefined): string[] {
 }
 
 /**
- * Resolve the geocoding context cascade for a note:
- * 1. Walk from the vault root down to `file.parent`.
- * 2. For each folder, look up `${folder.path}/_placecontext.md` (or just
- *    `_placecontext.md` at the root) and read its `placeContext` frontmatter.
- * 3. Layer the active note's own `placeContext` frontmatter as the innermost.
+ * Merge two comma-separated query strings with case-insensitive token-level
+ * dedup. `inner` is preserved verbatim (order, casing, and any internal
+ * repeats kept intact); each outer part is appended only if its lowercase
+ * form is not already present in the running seen-set. The seen-set is
+ * updated after each admitted outer part, so an outer string with its own
+ * internal duplicates contributes each token at most once.
  *
- * Merge rules:
- * - `query` strings are concatenated inner-first, joined with `, ` so the
- *   most-specific scope leads the resulting search phrase.
- * - `countrycodes` and `viewbox` inherit from outer layers only when no inner
- *   layer sets them; the innermost non-undefined value wins.
+ * Used by `resolveContext` to layer cascading folder contexts without
+ * re-stating jurisdictions the note already names — e.g. inner "Tokyo, Japan"
+ * + outer "Japan" stays "Tokyo, Japan".
+ */
+function mergeQueryStrings(inner: string, outer: string): string {
+    const splitParts = (s: string): string[] =>
+        s
+            .split(',')
+            .map((p) => p.trim())
+            .filter((p) => p.length > 0);
+    const innerParts = splitParts(inner);
+    const outerParts = splitParts(outer);
+    const seen = new Set<string>(innerParts.map((p) => p.toLowerCase()));
+    const merged = [...innerParts];
+    for (const part of outerParts) {
+        const key = part.toLowerCase();
+        if (!seen.has(key)) {
+            merged.push(part);
+            seen.add(key);
+        }
+    }
+    return merged.join(', ');
+}
+
+/**
+ * Resolve the geocoding context cascade for a note:
+ * 1. Walk from `file.parent` upward to the vault root, collecting
+ *    `_placecontext.md` contexts in **deepest-first** order (most-specific
+ *    folder first).
+ * 2. Merge folder contexts deepest-first via `mergeQueryStrings`: the first
+ *    non-empty folder query is the initial inner; each shallower folder is
+ *    layered on as the outer. `countrycodes` / `viewbox` use
+ *    **innermost-wins** (deepest folder beats shallower).
+ * 3. Layer the note's own `placeContext` frontmatter as the absolute
+ *    innermost: `query` is merged with the folder query, `countrycodes` /
+ *    `viewbox` override the folder values when present.
+ * 4. `bboxQuery` is the *raw* innermost context string — the note's own
+ *    `query` if non-empty, otherwise the deepest folder context's individual
+ *    `query` (not the merged folder phrase). Feeds `resolveContextBbox` so
+ *    the bounding box reflects only the most-specific scope.
  */
 export async function resolveContext(
     file: TFile,
     app: App,
 ): Promise<ResolvedContext> {
-    const layers: PlaceContextValue[] = [];
-
-    for (const folderPath of folderChainPaths(file.parent)) {
+    const folderLayers: PlaceContextValue[] = [];
+    const folderPathsDeepestFirst = folderChainPaths(file.parent).reverse();
+    for (const folderPath of folderPathsDeepestFirst) {
         const ctxPath =
             folderPath === ''
                 ? '_placecontext.md'
@@ -70,31 +106,55 @@ export async function resolveContext(
         const ctxFile = app.vault.getAbstractFileByPath(ctxPath);
         if (ctxFile instanceof TFile) {
             const ctx = readContextFromFile(ctxFile, app);
-            if (ctx) layers.push(ctx);
+            if (ctx) folderLayers.push(ctx);
+        }
+    }
+
+    let folderQuery = '';
+    let folderCountrycodes: string | undefined;
+    let folderViewbox: [number, number, number, number] | undefined;
+    let deepestFolderQuery: string | undefined;
+    for (const layer of folderLayers) {
+        const layerQuery = layer.query?.trim() ?? '';
+        if (layerQuery) {
+            if (deepestFolderQuery === undefined) {
+                deepestFolderQuery = layerQuery;
+                folderQuery = layerQuery;
+            } else {
+                folderQuery = mergeQueryStrings(folderQuery, layerQuery);
+            }
+        }
+        if (
+            folderCountrycodes === undefined &&
+            layer.countrycodes !== undefined
+        ) {
+            folderCountrycodes = layer.countrycodes;
+        }
+        if (folderViewbox === undefined && layer.viewbox !== undefined) {
+            folderViewbox = layer.viewbox;
         }
     }
 
     const noteCtx = readContextFromFile(file, app);
-    if (noteCtx) layers.push(noteCtx);
+    const noteQuery = noteCtx?.query?.trim() ?? '';
 
-    const merged: ResolvedContext = {};
-    const queries: string[] = [];
-    // Walk innermost → outermost so inner queries lead and inner structured
-    // fields are picked up first.
-    for (let i = layers.length - 1; i >= 0; i--) {
-        const layer = layers[i];
-        if (layer.query) queries.push(layer.query);
-        if (
-            merged.countrycodes === undefined &&
-            layer.countrycodes !== undefined
-        ) {
-            merged.countrycodes = layer.countrycodes;
-        }
-        if (merged.viewbox === undefined && layer.viewbox !== undefined) {
-            merged.viewbox = layer.viewbox;
-        }
+    let fullQuery = '';
+    if (noteQuery && folderQuery) {
+        fullQuery = mergeQueryStrings(noteQuery, folderQuery);
+    } else if (noteQuery) {
+        fullQuery = noteQuery;
+    } else if (folderQuery) {
+        fullQuery = folderQuery;
     }
-    if (queries.length > 0) merged.query = queries.join(', ');
 
-    return merged;
+    const countrycodes = noteCtx?.countrycodes ?? folderCountrycodes;
+    const viewbox = noteCtx?.viewbox ?? folderViewbox;
+    const bboxQuery = noteQuery || deepestFolderQuery;
+
+    const resolved: ResolvedContext = {};
+    if (fullQuery) resolved.query = fullQuery;
+    if (bboxQuery) resolved.bboxQuery = bboxQuery;
+    if (countrycodes !== undefined) resolved.countrycodes = countrycodes;
+    if (viewbox !== undefined) resolved.viewbox = viewbox;
+    return resolved;
 }
