@@ -323,18 +323,31 @@ export default class MapViewPlugin extends Plugin {
             },
         });
 
-        // Command that adds a blank inline location at the cursor location
+        // Command that adds a blank inline location at the cursor location,
+        // wrapping any selected text inside the brackets if present.
         this.addCommand({
             id: 'insert-geolink',
             name: 'Add inline geolocation link',
             icon: 'link-2',
             editorCallback: (editor, view) => {
-                const positionBeforeInsert = editor.getCursor();
-                editor.replaceSelection('[](geo:)');
-                editor.setCursor({
-                    line: positionBeforeInsert.line,
-                    ch: positionBeforeInsert.ch + 1,
-                });
+                const selection = editor.getSelection();
+                if (selection.length > 0) {
+                    editor.replaceSelection(`[${selection}](geo:)`);
+                    // Cursor lands inside [selected|] so LocationSuggest fires
+                    // autocomplete using the selection as the search query.
+                    const after = editor.getCursor();
+                    editor.setCursor({
+                        line: after.line,
+                        ch: after.ch - '](geo:)'.length,
+                    });
+                } else {
+                    const positionBeforeInsert = editor.getCursor();
+                    editor.replaceSelection('[](geo:)');
+                    editor.setCursor({
+                        line: positionBeforeInsert.line,
+                        ch: positionBeforeInsert.ch + 1,
+                    });
+                }
             },
         });
 
