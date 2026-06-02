@@ -25,7 +25,9 @@ const INLINE_TAG_PATTERN = r`tag:[${TAG_CHARS}]+(?:[\s,.]+|$)`;
  * No match: "```MapRoute\n...\n```" (uppercase rejected)
  */
 export const MAPROUTE_BLOCK_PATTERN = new RegExp(
-    r`\`\`\`maproute\n(?<content>[^\`]*)\`\`\`[ \t]*\n?(?<tags>(${INLINE_TAG_PATTERN})*)`,
+    '```maproute\\n(?<content>[^`]*)```[ \\t]*\\n?(?<tags>(' +
+        INLINE_TAG_PATTERN +
+        ')*)',
     'gu',
 );
 
