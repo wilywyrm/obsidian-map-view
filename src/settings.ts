@@ -80,6 +80,10 @@ export type PluginSettings = {
     offlineMaxStorageGb: number;
     loadLayersAhead: boolean;
     handleGeoJsonCodeBlocks: boolean;
+    /** Session-only flag: true once the "no GraphHopper API key" Notice has been shown. Not persisted. */
+    mapRouteApiKeyNoticeShown?: boolean;
+    // v2: mapRouteDefaultProfile?: 'foot' | 'bike' | 'car'; — out of v1 scope
+    // v2: mapRouteUnits?: 'km' | 'miles'; — out of v1 scope per M5
 };
 
 export type DepracatedFields = {
