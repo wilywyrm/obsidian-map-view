@@ -31,24 +31,31 @@ export class GeoSearcher {
     constructor(app: App, settings: PluginSettings) {
         this.settings = settings;
         this.urlConvertor = new UrlConvertor(app, settings);
-        if (settings.searchProvider == 'osm') {
-            if (!settings.osmUser) {
+    }
+
+    private buildSearchProvider():
+        | geosearch.OpenStreetMapProvider
+        | geosearch.GoogleProvider
+        | null {
+        if (this.settings.searchProvider == 'osm') {
+            if (!this.settings.osmUser) {
                 new Notice(
                     'Map View: the OpenStreetMap geosearch requires a user email address. Set one in the settings to be able to use this feature.',
                     5000,
                 );
-                return;
+                return null;
             }
-            this.searchProvider = new geosearch.OpenStreetMapProvider({
+            return new geosearch.OpenStreetMapProvider({
                 params: {
-                    email: settings.osmUser,
+                    email: this.settings.osmUser,
                 },
             });
-        } else if (settings.searchProvider == 'google') {
-            this.searchProvider = new geosearch.GoogleProvider({
-                apiKey: settings.geocodingApiKey,
+        } else if (this.settings.searchProvider == 'google') {
+            return new geosearch.GoogleProvider({
+                apiKey: this.settings.geocodingApiKey,
             });
         }
+        return null;
     }
 
     async search(
@@ -100,6 +107,12 @@ export class GeoSearcher {
                 console.log(e);
             }
         } else {
+            if (!this.searchProvider) {
+                this.searchProvider = this.buildSearchProvider();
+            }
+            if (!this.searchProvider) {
+                return results;
+            }
             const areaSW = searchArea?.getSouthWest() || null;
             const areaNE = searchArea?.getNorthEast() || null;
             let searchResults = await this.searchProvider.search({
