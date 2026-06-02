@@ -1159,7 +1159,7 @@ export class SettingsTab extends PluginSettingTab {
             )
             .addButton((btn) =>
                 btn.setButtonText('Clear').onClick(async () => {
-                    await (this.plugin as any)._placeDetectionCache?.clear();
+                    await this.plugin._placeDetectionCache?.clear();
                     new Notice('Cache cleared');
                 }),
             );
