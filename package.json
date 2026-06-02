@@ -70,7 +70,6 @@
         "@xmldom/xmldom": "^0.9.8",
         "boon-js": "^2.0.5",
         "chart.js": "^4.5.0",
-        "compromise": "^14.15.1",
         "core-js": "^3.39.0",
         "dayjs": "^1.11.18",
         "geojson": "^0.5.0",

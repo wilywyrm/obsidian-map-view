@@ -8,7 +8,6 @@ All notable changes to Map View are documented here.
 
 ### Added
 
-- **Place detection (experimental)** — Two new commands ("Detect places in active note", "Detect places in folder of active note") that detect named places in free-form notes via local NLP (`compromise.js`) and structural patterns, geocode them via Nominatim/Photon, and annotate them inline as `[Name, Address](geo:lat,lng)`. Always available in the command palette. Supports folder/note context via `_placecontext.md` files and manual annotation via `[Name](geo:)` syntax. See [place-detection docs](/place-detection). New dependency: `compromise@^14.15.1`.
 - A new `distancefrom` query operator.
 - New CLI commands for running queries and calculating routes, especially for usage in conjunction with an LLM.
 - Geosearch CLI can return Google Places field to give agents access to ratings, opening hours etc.

@@ -74,13 +74,6 @@ import { MapPreviewPopup } from 'src/mapPreviewPopup';
 import { LayerCache } from 'src/layerCache';
 import { BaseGeoLayer, cacheTagsFromLayers } from 'src/baseGeoLayer';
 import { makeSettingsReactive } from 'src/settingsReactive.svelte';
-import { GeocodeCache } from 'src/placeDetection/geocodeCache';
-import { RateLimitQueue } from 'src/placeDetection/rateLimitQueue';
-import { Geocoder } from 'src/placeDetection/geocoder';
-import {
-    makeActiveNoteCommand,
-    makeFolderCommand,
-} from 'src/placeDetection/commands';
 
 export default class MapViewPlugin extends Plugin {
     settings: PluginSettings;
@@ -103,24 +96,6 @@ export default class MapViewPlugin extends Plugin {
     // and actual Obsidian tags
     public allTags: Set<string>;
     private allMapContainers: MapContainer[] = [];
-
-    // Cache / queue / geocoder are lazy-initialised on first command run so
-    // plugin load doesn't pay the cost; the cancel token is eager so any
-    // future cancel button has a stable object reference to flip.
-    public _placeDetectionCache: GeocodeCache | null = null;
-    public _placeDetectionQueue: RateLimitQueue | null = null;
-    public _placeDetectionGeocoder: Geocoder | null = null;
-    public _placeDetectionCancelToken: { cancelled: boolean } = {
-        cancelled: false,
-    };
-    // Folder command guards: `_placeDetectionFolderRunning` blocks
-    // concurrent folder runs; `_placeDetectionPendingConfirm` records the
-    // first-invocation file count so a second invocation within 5 s can
-    // confirm a large batch without a modal.
-    public _placeDetectionFolderRunning: boolean = false;
-    public _placeDetectionPendingConfirm:
-        | { count: number; timestamp: number }
-        | undefined = undefined;
 
     async onload() {
         await this.loadSettings();
@@ -437,11 +412,6 @@ export default class MapViewPlugin extends Plugin {
                 this.focusNoteInMap(ctx.file);
             },
         });
-
-        // Place-detection commands are wired unconditionally so users can
-        // discover them via the command palette; gating happens inline.
-        this.addCommand(makeActiveNoteCommand(this));
-        this.addCommand(makeFolderCommand(this));
 
         if (this.settings.supportRealTimeGeolocation) {
             this.addCommand({

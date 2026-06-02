@@ -19,7 +19,6 @@ Map View searches your notes for geolocations and paths, places them on an inter
 - Embed live maps in notes.
 - Save maps for offline usage.
 - Integrate with Obsidian Bases.
-- **Place detection (experimental)**: Detect named places in free-form notes and auto-annotate them with geocoded inline links. See [docs](docs/place-detection.md).
 
 ![](docs/img/edit-mode.gif)
 
