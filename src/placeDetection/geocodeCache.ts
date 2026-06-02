@@ -11,6 +11,10 @@ interface CacheSchema {
     entries: Record<string, CacheEntry>;
 }
 
+// Bump on every incompatible change to `GeocodeResult`; mismatched on-disk
+// versions are dropped on load. v2: spreadBboxAreaKm2 replaced importance.
+const CACHE_SCHEMA_VERSION = 2;
+
 /**
  * Persistent JSON cache for geocoding results with 7-day TTL and debounced flush.
  * Uses Obsidian's vault adapter for cross-platform file access.
@@ -26,7 +30,7 @@ export class GeocodeCache {
         this.plugin = plugin;
         this.ttlDays = ttlDays;
         this.cachePath = `${plugin.manifest.dir}/placeDetectionCache.json`;
-        this.data = { version: 1, entries: {} };
+        this.data = { version: CACHE_SCHEMA_VERSION, entries: {} };
         this._debouncedFlush = debounce(() => this._doFlush(), 2000);
     }
 
@@ -39,7 +43,7 @@ export class GeocodeCache {
                 this.cachePath,
             );
             if (!exists) {
-                this.data = { version: 1, entries: {} };
+                this.data = { version: CACHE_SCHEMA_VERSION, entries: {} };
                 return;
             }
 
@@ -49,14 +53,14 @@ export class GeocodeCache {
             const parsed = JSON.parse(content) as CacheSchema;
 
             // Validate schema
-            if (parsed.version === 1 && parsed.entries) {
+            if (parsed.version === CACHE_SCHEMA_VERSION && parsed.entries) {
                 this.data = parsed;
             } else {
-                this.data = { version: 1, entries: {} };
+                this.data = { version: CACHE_SCHEMA_VERSION, entries: {} };
             }
         } catch {
             // If read fails or JSON is invalid, start fresh
-            this.data = { version: 1, entries: {} };
+            this.data = { version: CACHE_SCHEMA_VERSION, entries: {} };
         }
     }
 
@@ -127,7 +131,7 @@ export class GeocodeCache {
      * Clear all entries and flush immediately.
      */
     async clear(): Promise<void> {
-        this.data = { version: 1, entries: {} };
+        this.data = { version: CACHE_SCHEMA_VERSION, entries: {} };
         this._debouncedFlush.cancel();
         await this._doFlush();
     }
