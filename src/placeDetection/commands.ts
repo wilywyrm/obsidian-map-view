@@ -448,3 +448,30 @@ export function makeFolderCommand(plugin: MapViewPlugin): Command {
         },
     };
 }
+
+export function countMarkdownFiles(parent: TFolder, app: App): TFile[] {
+    const files: TFile[] = [];
+    Vault.recurseChildren(parent, (file) => {
+        if (file instanceof TFile && file.extension === 'md') {
+            files.push(file);
+        }
+    });
+    return files;
+}
+
+export async function confirmIfLargeFolder(
+    plugin: MapViewPlugin,
+    count: number,
+    parentPath: string,
+): Promise<boolean> {
+    if (count <= plugin.settings.placeDetectionFolderWarnThreshold) return true;
+    new Notice(
+        `${count} markdown files found under ${parentPath || 'vault root'}. Re-run command within 5 seconds to confirm.`,
+        0,
+    );
+    plugin._placeDetectionPendingConfirm = { count, timestamp: Date.now() };
+    setTimeout(() => {
+        plugin._placeDetectionPendingConfirm = undefined;
+    }, 5000);
+    return false;
+}
