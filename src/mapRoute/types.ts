@@ -23,10 +23,16 @@ export interface Segment {
  * inside the maproute block body.
  */
 export interface ChainInfo {
-    rawLine: string; // original chain line, trimEnd
-    segments: Segment[]; // parsed A→B hops
+    /** The original chain line text, e.g. "[A] --> [B] --> [C] :::#ff0000" (trimEnd, not trimStart) */
+    rawLine: string;
+    /** Parsed A→B hops for this chain */
+    segments: Segment[];
+    /** Parsed inline FeatureCollection from the JSON line immediately below this chain, or null */
     inlineGeojson: SidecarFeatureCollection | null;
-    lineIndexInBody: number; // 0-based line index inside block body
+    /** 0-based line index of this chain's line within the block body */
+    lineIndexInBody: number;
+    /** Mermaid-style `:::color` suffix on the chain line, parsed for path styling. */
+    style?: { color: string };
 }
 
 /**

@@ -120,6 +120,12 @@ export async function buildMapRouteLayers(
                 layer.populateMetadata();
                 layer.generateId();
                 layer.runDisplayRules(plugin);
+                if (chain.style?.color) {
+                    layer.pathOptions = {
+                        ...layer.pathOptions,
+                        color: chain.style.color,
+                    };
+                }
                 layers.push(layer);
             }
         }

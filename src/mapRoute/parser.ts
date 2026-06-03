@@ -65,12 +65,23 @@ export function parseMapRoute(
         }
 
         if (trimmed.includes('-->')) {
-            const segments = parseChainSegments(trimmed);
+            const rawLine = rawLines[i].trimEnd();
+            let chainText = trimmed;
+            let style: { color: string } | undefined;
+            const colorMatch = chainText.match(
+                /^(?<chain>.*?)\s*:::(?<color>\S+)\s*$/u,
+            );
+            if (colorMatch?.groups?.color && colorMatch.groups.chain) {
+                style = { color: colorMatch.groups.color };
+                chainText = colorMatch.groups.chain.trimEnd();
+            }
+            const segments = parseChainSegments(chainText);
             const chain: ChainInfo = {
-                rawLine: rawLines[i].trimEnd(),
+                rawLine,
                 segments,
                 inlineGeojson: null,
                 lineIndexInBody: i,
+                ...(style ? { style } : {}),
             };
 
             // Look at the next non-empty line — if it's a JSON FeatureCollection, attach it.
