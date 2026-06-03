@@ -81,6 +81,7 @@ import { MapRouteSuggest } from 'src/mapRoute/autocomplete';
 import { registerMapRouteCommands } from 'src/mapRoute/commands';
 import { MAPROUTE_BLOCK_PATTERN } from 'src/mapRoute/regex';
 import { parseMapRoute } from 'src/mapRoute/parser';
+import { buildMapRouteLayers } from 'src/mapRoute/buildMapRouteLayers';
 
 export default class MapViewPlugin extends Plugin {
     settings: PluginSettings;
@@ -1421,7 +1422,17 @@ export default class MapViewPlugin extends Plugin {
             this.app,
             this,
         );
-        const allLayers = Array.combine([newMarkers, geoJsonLayers]);
+        let mapRouteLayers = await buildMapRouteLayers(
+            files,
+            this.settings,
+            this.app,
+            this,
+        );
+        const allLayers = Array.combine([
+            newMarkers,
+            geoJsonLayers,
+            mapRouteLayers,
+        ]);
         cacheTagsFromLayers(allLayers, this.allTags);
         let layerCache = new LayerCache();
         // We do this on a variable rather than directly on the member so Map Views will be able to easily know when the initialization
@@ -1473,6 +1484,15 @@ export default class MapViewPlugin extends Plugin {
                     this,
                 );
                 newLayers.push(...geoJsonLayers);
+            }
+            if (fileAddedOrChanged.extension === 'md') {
+                let mapRouteLayers = await buildMapRouteLayers(
+                    [fileAddedOrChanged],
+                    this.settings,
+                    this.app,
+                    this,
+                );
+                newLayers.push(...mapRouteLayers);
             }
             cacheTagsFromLayers(newLayers, this.allTags);
         }

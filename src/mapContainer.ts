@@ -55,7 +55,6 @@ import { BaseGeoLayer } from 'src/baseGeoLayer';
 import { LayerCache } from 'src/layerCache';
 import { getIconFromOptions, type IconOptions } from 'src/markerIcons';
 import MapViewPlugin from 'src/main';
-import { formatDistance } from 'src/mapRoute/haversine';
 import * as utils from 'src/utils';
 import {
     ViewControls,
@@ -1028,34 +1027,11 @@ export class MapContainer {
                               )
                             : 'unpromoted';
 
-                        if (promotionState === 'hidden') {
+                        // Promoted edges (routed/hidden) are rendered as
+                        // GeoJsonLayers built by buildMapRouteLayers, so we
+                        // suppress the straight wiki-link polyline here.
+                        if (promotionState !== 'unpromoted') {
                             continue;
-                        }
-
-                        if (promotionState === 'routed') {
-                            const feature = promotionRegistry!.getRoutedFeature(
-                                edge.marker1,
-                                edge.marker2,
-                            );
-                            if (feature) {
-                                const routedLayer = leaflet.geoJSON(
-                                    feature as any,
-                                    {
-                                        style: {
-                                            ...consts.ROUTING_PATH_OPTIONS,
-                                        },
-                                    },
-                                );
-                                routedLayer.bindTooltip(
-                                    formatDistance(
-                                        feature.properties.distanceMeters,
-                                    ),
-                                );
-                                routedLayer.addTo(this.display.map);
-                                this.display.polylines.push(routedLayer as any);
-                                continue;
-                            }
-                            // Feature not available yet — fall through to straight line (pending)
                         }
 
                         let polyline = leaflet.polyline(
