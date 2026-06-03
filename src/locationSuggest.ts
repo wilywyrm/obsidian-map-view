@@ -91,7 +91,9 @@ export class LocationSuggest extends EditorSuggest<SuggestInfo> {
             currentCursor,
             value.context.editor,
         );
-        const finalResult = `[${value.context.query}](geo:${value.location.lat},${value.location.lng})`;
+        const placeName =
+            utils.extractTopLevelPlaceName(value.name) || value.context.query;
+        const finalResult = `[${placeName}](geo:${value.location.lat},${value.location.lng})`;
         value.context.editor.replaceRange(
             finalResult,
             { line: currentCursor.line, ch: linkOfCursor.index },

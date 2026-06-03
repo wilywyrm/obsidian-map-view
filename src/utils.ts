@@ -276,6 +276,14 @@ export function applyGeoContextBias(
     return `${query}, ${context.trim()}`;
 }
 
+export function extractTopLevelPlaceName(displayName: string): string {
+    const parenIdx = displayName.indexOf(' (');
+    if (parenIdx > 0) return displayName.substring(0, parenIdx).trim();
+    const commaIdx = displayName.indexOf(',');
+    if (commaIdx > 0) return displayName.substring(0, commaIdx).trim();
+    return displayName.trim();
+}
+
 /**
  * Update the inline geolocation
  * @param app The Obsidian Editor instance
