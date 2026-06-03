@@ -47,6 +47,7 @@
     let showSubHeader: boolean = $state(false);
     let showPreview: boolean = $state(false);
     let showElevation: boolean = $state(false);
+    let maprouteDirectionLabel: string | null = $state(null);
 
     init();
 
@@ -75,6 +76,19 @@
                 ? fileName.substring(0, fileName.lastIndexOf('.md'))
                 : fileName;
             showElevation = true;
+            // Maproute chains store directed endpoints on each Feature's
+            // properties (from/to). Build a "A → B → C" label so the
+            // elevation graph reflects the source→sink direction.
+            const features = (layer.geojson as any)?.features ?? [];
+            if (features.length > 0 && features[0]?.properties?.from) {
+                const endpoints: string[] = [features[0].properties.from];
+                for (const f of features) {
+                    if (f?.properties?.to) endpoints.push(f.properties.to);
+                }
+                if (endpoints.length > 1) {
+                    maprouteDirectionLabel = endpoints.join(' → ');
+                }
+            }
         } else if (layer instanceof FloatingMarker) {
             header = layer.header;
         } else if (layer instanceof FloatingPath) {
@@ -294,6 +308,9 @@
     {/if}
     {#if showElevation}
         <div class="elevation">
+            {#if maprouteDirectionLabel}
+                <div class="maproute-direction">{maprouteDirectionLabel}</div>
+            {/if}
             {#if layer instanceof FloatingPath && layer.routingResult}
                 {@const route = layer.routingResult}
                 Distance: {(route.distanceMeters / 1000).toFixed(1)}km <br />
