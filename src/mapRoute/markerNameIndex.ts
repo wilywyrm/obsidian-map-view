@@ -8,6 +8,21 @@ import { FileMarker } from 'src/fileMarker';
  * The index is built lazily on first lookup (NOT in the constructor) by
  * scanning the plugin's LayerCache. Subsequent rebuilds can be scheduled
  * via {@link requestRebuild}, which debounces using setTimeout/clearTimeout.
+ *
+ * Callers MUST populate `plugin.layerCache` BEFORE the first lookup or
+ * before calling `build()`. The two layer-build paths
+ * (`buildInitialLayersCache`, `updateMarkersWithRelationToFile`) handle this
+ * by adding markers + geojson to the cache, then calling `invalidate()`
+ * before invoking `buildMapRouteLayers`, which in turn triggers the lazy
+ * rebuild via the resolver.
+ *
+ * TODO (perf, future): a fully incremental index — `addMarkers(...)`,
+ * `removeMarkersByFile(path)`, `replaceMarkersForFile(path, markers)` —
+ * would drop per-file-change cost from O(L+M) to O(K) where K is the
+ * markers in the changed file. Worth it only if real users report typing
+ * lag on large vaults (>5k markers). The reorder fix in `main.ts` already
+ * delivers the bulk of the win for typical vaults; this would close the
+ * remaining gap for power users.
  */
 export class MarkerNameIndex {
     private byName: Map<string, FileMarker[]> = new Map();

@@ -1422,27 +1422,30 @@ export default class MapViewPlugin extends Plugin {
             this.app,
             this,
         );
-        // Maproute resolution needs the full marker pool we just built — the
-        // plugin's _mapRouteIndex hasn't been populated yet because the new
-        // layerCache below is built AFTER this call.
+        // Populate the layerCache BEFORE building maproute layers so the
+        // _mapRouteIndex can resolve chain endpoints against the marker pool.
+        // We do this on a variable rather than directly on the member so Map Views
+        // will be able to easily know when the initialization was done.
+        let layerCache = new LayerCache();
+        for (const layer of newMarkers) layerCache.add(layer);
+        for (const layer of geoJsonLayers) layerCache.add(layer);
+        this.layerCache = layerCache;
+        this._mapRouteIndex.build(this);
+        this._mapRouteResolver.invalidate();
+
         let mapRouteLayers = await buildMapRouteLayers(
             files,
-            newMarkers,
             this.settings,
             this.app,
             this,
         );
+        for (const layer of mapRouteLayers) layerCache.add(layer);
         const allLayers = Array.combine([
             newMarkers,
             geoJsonLayers,
             mapRouteLayers,
         ]);
         cacheTagsFromLayers(allLayers, this.allTags);
-        let layerCache = new LayerCache();
-        // We do this on a variable rather than directly on the member so Map Views will be able to easily know when the initialization
-        // was done
-        for (const layer of allLayers) layerCache.add(layer);
-        this.layerCache = layerCache;
         if (this.settings.debug) console.timeEnd('buildInitialLayersCache');
         console.log(
             'Map View initialized with',
@@ -1489,39 +1492,31 @@ export default class MapViewPlugin extends Plugin {
                 );
                 newLayers.push(...geoJsonLayers);
             }
+            // Add markers + geojson layers to the cache BEFORE building maproute
+            // layers, so the next index/resolver lookup sees the up-to-date pool.
+            for (const layer of newLayers) {
+                if (this.layerCache.get(layer.id))
+                    console.error(`Layer ID ${layer.id} already in map!`);
+                this.layerCache.add(layer);
+            }
+            this._mapRouteIndex.invalidate();
+            this._mapRouteResolver.invalidate();
+
             if (fileAddedOrChanged.extension === 'md') {
-                // Pool for resolving chain endpoints = the new file's fresh
-                // markers PLUS every other FileMarker currently in the cache.
-                // Without this pool the plugin's _mapRouteIndex would miss
-                // markers that live in unrelated notes.
-                const markerPool: FileMarker[] = [];
-                for (const l of newLayers) {
-                    if (l instanceof FileMarker) markerPool.push(l);
-                }
-                if (this.layerCache) {
-                    for (const l of this.layerCache.layers) {
-                        if (
-                            l instanceof FileMarker &&
-                            l.file.path !== fileAddedOrChanged.path
-                        )
-                            markerPool.push(l);
-                    }
-                }
                 let mapRouteLayers = await buildMapRouteLayers(
                     [fileAddedOrChanged],
-                    markerPool,
                     this.settings,
                     this.app,
                     this,
                 );
+                for (const layer of mapRouteLayers) {
+                    if (this.layerCache.get(layer.id))
+                        console.error(`Layer ID ${layer.id} already in map!`);
+                    this.layerCache.add(layer);
+                }
                 newLayers.push(...mapRouteLayers);
             }
             cacheTagsFromLayers(newLayers, this.allTags);
-        }
-        for (const layer of newLayers) {
-            if (this.layerCache.get(layer.id))
-                console.error(`Layer ID ${layer.id} already in map!`);
-            this.layerCache.add(layer);
         }
         this.maintainMapContainersList();
         for (const mapContainer of this.allMapContainers) {
