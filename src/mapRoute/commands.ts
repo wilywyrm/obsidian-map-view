@@ -15,6 +15,12 @@ import type { MarkerNameIndex } from 'src/mapRoute/markerNameIndex';
 import type { MarkerResolver } from 'src/mapRoute/resolver';
 
 /**
+ * Session-only flag: true once the "no GraphHopper API key" Notice has been
+ * shown for this plugin load. Resets on plugin unload (module re-import).
+ */
+let apiKeyNoticeShown = false;
+
+/**
  * Register the single Trip Routes fetch command.
  *
  * M7=document-as-limitation: exactly ONE command is registered here.
@@ -63,8 +69,8 @@ async function makeFetchRoutesCommand(
     // Without a key, calcRoute() would throw on every segment; users should fix the
     // config before re-running. Straight wiki-link polylines continue to render.
     if (!plugin.settings.routingGraphHopperApiKey) {
-        if (!plugin.settings.mapRouteApiKeyNoticeShown) {
-            plugin.settings.mapRouteApiKeyNoticeShown = true;
+        if (!apiKeyNoticeShown) {
+            apiKeyNoticeShown = true;
             new Notice(
                 'Maproute blocks detected. Add a GraphHopper API key in Map View Settings → Routing to enable routed paths. Straight lines will be drawn in the meantime.',
                 8000,

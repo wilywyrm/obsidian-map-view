@@ -109,7 +109,6 @@ export default class MapViewPlugin extends Plugin {
     public _mapRouteEdgePromotion: EdgePromotionRegistry =
         new EdgePromotionRegistry();
     private _mapRouteSuggest: MapRouteSuggest | null = null;
-    private _mapRouteApiKeyNoticeShown: boolean = false;
 
     async onload() {
         await this.loadSettings();
