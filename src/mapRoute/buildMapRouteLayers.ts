@@ -5,7 +5,6 @@ import type { BaseGeoLayer } from 'src/baseGeoLayer';
 import { MAPROUTE_BLOCK_PATTERN } from 'src/mapRoute/regex';
 import { parseMapRoute } from 'src/mapRoute/parser';
 import type MapViewPlugin from 'src/main';
-import type { PluginSettings } from 'src/settings';
 
 /**
  * Scans markdown files for ```maproute``` fenced blocks and emits a
@@ -29,7 +28,6 @@ import type { PluginSettings } from 'src/settings';
  */
 export async function buildMapRouteLayers(
     files: TFile[],
-    settings: PluginSettings,
     app: App,
     plugin: MapViewPlugin,
 ): Promise<BaseGeoLayer[]> {

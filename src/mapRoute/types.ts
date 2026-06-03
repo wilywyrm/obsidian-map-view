@@ -1,5 +1,5 @@
 import type { TFile } from 'obsidian';
-import type { Feature, FeatureCollection, LineString, GeoJSON } from 'geojson';
+import type { Feature, FeatureCollection, LineString } from 'geojson';
 import type { FileMarker } from 'src/fileMarker';
 
 /**

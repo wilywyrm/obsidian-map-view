@@ -1,11 +1,11 @@
 import {
-    App,
-    Editor,
+    type App,
+    type Editor,
     type EditorPosition,
     EditorSuggest,
     type EditorSuggestContext,
     type EditorSuggestTriggerInfo,
-    TFile,
+    type TFile,
 } from 'obsidian';
 import type { MarkerNameIndex } from 'src/mapRoute/markerNameIndex';
 

@@ -1433,12 +1433,7 @@ export default class MapViewPlugin extends Plugin {
         this._mapRouteIndex.build(this);
         this._mapRouteResolver.invalidate();
 
-        let mapRouteLayers = await buildMapRouteLayers(
-            files,
-            this.settings,
-            this.app,
-            this,
-        );
+        let mapRouteLayers = await buildMapRouteLayers(files, this.app, this);
         for (const layer of mapRouteLayers) layerCache.add(layer);
         const allLayers = Array.combine([
             newMarkers,
@@ -1505,7 +1500,6 @@ export default class MapViewPlugin extends Plugin {
             if (fileAddedOrChanged.extension === 'md') {
                 let mapRouteLayers = await buildMapRouteLayers(
                     [fileAddedOrChanged],
-                    this.settings,
                     this.app,
                     this,
                 );
