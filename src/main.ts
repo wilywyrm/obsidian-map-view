@@ -302,34 +302,91 @@ export default class MapViewPlugin extends Plugin {
         this.registerEditorSuggest(this.tagSuggestor);
 
         // ─── Trip Routes ────────────────────────────────────────────────────
-        // Read-only summary renderer for ```maproute``` blocks.
+        // Read-only per-chain summary renderer for ```maproute``` blocks.
         this.registerMarkdownCodeBlockProcessor(
             'maproute',
-            async (
+            (
                 source: string,
                 el: HTMLElement,
                 ctx: MarkdownPostProcessorContext,
             ) => {
                 try {
-                    const activeFile = this.app.workspace.getActiveFile();
-                    if (!activeFile) {
-                        el.setText('(maproute block)');
+                    // Use the source path from the ctx so the preview works even when no file is active
+                    const file = this.app.vault.getAbstractFileByPath(
+                        ctx.sourcePath,
+                    );
+                    const block = parseMapRoute(
+                        source,
+                        (file as any) ?? {
+                            path: ctx.sourcePath,
+                            basename:
+                                ctx.sourcePath
+                                    .split('/')
+                                    .pop()
+                                    ?.replace(/\.md$/, '') ?? '',
+                        },
+                        0,
+                    );
+
+                    if (block.parseErrors.length > 0) {
+                        el.createEl('div', {
+                            text: 'maproute: ' + block.parseErrors.join(', '),
+                            cls: 'maproute-error',
+                        });
                         return;
                     }
-                    MAPROUTE_BLOCK_PATTERN.lastIndex = 0;
-                    const block = parseMapRoute(source, activeFile, 0);
-                    if (block.segments.length === 0) {
-                        const reason =
-                            block.parseErrors.length > 0
-                                ? block.parseErrors[0]
-                                : 'empty block';
-                        el.setText(`maproute: ${reason}`);
-                    } else {
-                        el.setText(
-                            `maproute: ${block.segments.length} stop(s) declared`,
-                        );
+
+                    if (block.chains.length === 0) {
+                        el.createEl('div', {
+                            text: 'maproute: (no chains declared)',
+                            cls: 'maproute-empty',
+                        });
+                        return;
                     }
-                } catch {
+
+                    const container = el.createDiv({ cls: 'maproute-preview' });
+                    for (const chain of block.chains) {
+                        if (chain.segments.length === 0) continue;
+
+                        const endpoints = [
+                            chain.segments[0].from,
+                            ...chain.segments.map((s) => s.to),
+                        ];
+                        const labelText = endpoints.join(' → ');
+
+                        const line = container.createDiv({
+                            cls: 'maproute-chain',
+                        });
+                        line.createSpan({
+                            text: labelText,
+                            cls: 'maproute-chain-label',
+                        });
+
+                        if (chain.inlineGeojson?.features?.length) {
+                            const totalMeters =
+                                chain.inlineGeojson.features.reduce(
+                                    (sum, f) =>
+                                        sum +
+                                        (f.properties?.distanceMeters ?? 0),
+                                    0,
+                                );
+                            const distStr =
+                                totalMeters >= 1000
+                                    ? `${(totalMeters / 1000).toFixed(1)} km`
+                                    : `${Math.round(totalMeters)} m`;
+                            line.createSpan({
+                                text: '  ' + distStr,
+                                cls: 'maproute-chain-distance',
+                            });
+                        } else {
+                            line.createSpan({
+                                text: '  ⏳ not yet fetched',
+                                cls: 'maproute-chain-pending',
+                            });
+                        }
+                    }
+                } catch (err) {
+                    console.error('Trip Routes: preview render error', err);
                     el.setText('maproute block');
                 }
             },
