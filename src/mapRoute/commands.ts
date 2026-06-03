@@ -35,7 +35,7 @@ export function registerMapRouteCommands(
 ): void {
     plugin.addCommand({
         id: 'trip-routes-fetch-active-file',
-        name: 'Trip Routes: Fetch routes in active note',
+        name: 'Fetch Map Route paths in active note',
         callback: () => {
             void makeFetchRoutesCommand(plugin, index, resolver);
         },
@@ -316,7 +316,7 @@ async function makeFetchRoutesCommand(
             const skippedNote =
                 totalSkipped > 0 ? ` (${totalSkipped} skipped)` : '';
             new Notice(
-                `Trip Routes: Fetched ${totalFetched} segment(s)${skippedNote} (${totalFetched} GraphHopper credit(s) used this run).`,
+                `Trip Routes: Fetched ${totalFetched} segment(s)${skippedNote}.`,
             );
         }
 
