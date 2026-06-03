@@ -1,141 +1,81 @@
 import type {
-    MapRouteBlock,
+    ChainInfo,
     Segment,
     SidecarFeature,
     SidecarFeatureCollection,
 } from 'src/mapRoute/types';
 
 /**
- * Find the sidecar geojson block immediately following a maproute block.
- * M1=positional: sidecar must start on the very next line after maproute's closing ```.
- * No blank line is allowed between them.
+ * Locate the body bounds of the maproute block containing lineStart.
+ * `bodyStart` = char offset just after the opening fence's \n
+ * `bodyEnd`   = char offset at the start of the closing ``` fence line (before its leading whitespace)
+ * `closingFenceLine` = 0-based line number of the closing ``` line
  *
- * @returns the parsed sidecar, or null if not found
+ * Returns null if the block can't be located (malformed or missing fences).
  */
-export function findSidecarForBlock(
+export function findMapRouteBlockBounds(
     noteContent: string,
-    mapRouteBlock: MapRouteBlock,
-): {
-    sidecarText: string;
-    sidecarStartOffset: number;
-    sidecarEndOffset: number;
-    featureCollection: SidecarFeatureCollection;
-} | null {
-    // Find the end of the maproute block by scanning from lineStart
+    lineStart: number,
+): { bodyStart: number; bodyEnd: number; closingFenceLine: number } | null {
     const lines = noteContent.split('\n');
-    let inBlock = false;
-    let maprouteEndLine = -1;
-
-    for (let i = mapRouteBlock.lineStart; i < lines.length; i++) {
-        const line = lines[i];
-        if (!inBlock && line.trim() === '```maproute') {
-            inBlock = true;
-        } else if (inBlock && line.trim() === '```') {
-            maprouteEndLine = i;
+    // Find the ```maproute opening line at or after lineStart
+    let openLine = -1;
+    for (let i = lineStart; i < lines.length; i++) {
+        if (lines[i].trim() === '```maproute') {
+            openLine = i;
             break;
         }
     }
-
-    if (maprouteEndLine < 0) return null;
-
-    // The next line (maprouteEndLine + 1) must start the sidecar %% comment or geojson block.
-    // Allow optional %% comment lines (e.g., %% maproute-sidecar: ..., %% maproute-id: ...).
-    let sidecarStartLine = maprouteEndLine + 1;
-    if (sidecarStartLine >= lines.length) return null;
-
-    // Skip optional %% comment lines (no blank line allowed between maproute and sidecar block)
-    while (
-        sidecarStartLine < lines.length &&
-        lines[sidecarStartLine].startsWith('%%')
-    ) {
-        sidecarStartLine++;
+    if (openLine < 0) return null;
+    // Find the closing ``` line after openLine
+    let closeLine = -1;
+    for (let i = openLine + 1; i < lines.length; i++) {
+        if (lines[i].trim() === '```') {
+            closeLine = i;
+            break;
+        }
     }
+    if (closeLine < 0) return null;
 
-    if (
-        sidecarStartLine >= lines.length ||
-        lines[sidecarStartLine].trim() !== '```geojson'
-    ) {
-        return null; // no sidecar immediately following
-    }
+    // Compute char offsets
+    const linesBeforeBody = lines.slice(0, openLine + 1);
+    const bodyStart =
+        linesBeforeBody.join('\n').length + (openLine >= 0 ? 1 : 0);
+    const linesBeforeClose = lines.slice(0, closeLine);
+    const bodyEnd =
+        linesBeforeClose.join('\n').length + (closeLine > 0 ? 1 : 0);
 
-    // Find the end of the geojson block
-    let sidecarEndLine = sidecarStartLine + 1;
-    while (
-        sidecarEndLine < lines.length &&
-        lines[sidecarEndLine].trim() !== '```'
-    ) {
-        sidecarEndLine++;
-    }
-    if (sidecarEndLine >= lines.length) return null;
-
-    // Extract geojson content (lines between the ```geojson opener and ``` closer)
-    const geojsonLines = lines.slice(sidecarStartLine + 1, sidecarEndLine);
-    const geojsonText = geojsonLines.join('\n');
-
-    let featureCollection: SidecarFeatureCollection;
-    try {
-        featureCollection = JSON.parse(geojsonText) as SidecarFeatureCollection;
-    } catch {
-        return null; // invalid JSON in sidecar
-    }
-
-    // Compute byte offsets in the original note content.
-    // sidecarStartOffset points at the ```geojson opener line.
-    // sidecarEndOffset points just past the closing ``` line (and its trailing newline).
-    const sidecarStartOffset =
-        lines.slice(0, sidecarStartLine).join('\n').length +
-        (sidecarStartLine > 0 ? 1 : 0);
-    const sidecarEndOffset =
-        lines.slice(0, sidecarEndLine + 1).join('\n').length + 1;
-
-    const sidecarText = lines
-        .slice(sidecarStartLine, sidecarEndLine + 1)
-        .join('\n');
-
-    return {
-        sidecarText,
-        sidecarStartOffset,
-        sidecarEndOffset,
-        featureCollection,
-    };
+    return { bodyStart, bodyEnd, closingFenceLine: closeLine };
 }
 
 /**
- * Serialize a set of sidecar features into the text that gets written to the note.
- * Includes an informational comment and the geojson block.
+ * Serialize the maproute block BODY (the text between fences) from chain info.
+ * Each chain becomes one or two lines:
+ *   Line 1: chain.rawLine (the "[A] --> [B] ..." text)
+ *   Line 2: JSON.stringify(chain.inlineGeojson)  — ONLY if inlineGeojson is set
+ *
+ * Optional profile line goes first.
+ *
+ * Output always ends with a single \n.
  */
-export function serializeSidecar(
-    features: SidecarFeature[],
-    blockId: string,
-    tags: string[],
-    userModified: boolean,
+export function serializeBlockBody(
+    chains: ChainInfo[],
+    rawProfileLine: string | null,
 ): string {
-    const featureCollection: SidecarFeatureCollection = {
-        type: 'FeatureCollection',
-        features,
-        properties: { userModified },
-    };
-
-    const tagsLine =
-        tags.length > 0
-            ? tags.map((t) => `tag:${t.replace(/^#/, '')}`).join(' ') + '\n'
-            : '';
-
-    return (
-        `%% maproute-sidecar: do not edit manually (will be regenerated). Set userModified=true in properties to protect.\n` +
-        `%% maproute-id: ${blockId}\n` +
-        '```geojson\n' +
-        JSON.stringify(featureCollection, null, 2) +
-        '\n' +
-        '```\n' +
-        tagsLine
-    );
+    const out: string[] = [];
+    if (rawProfileLine) out.push(rawProfileLine);
+    for (const chain of chains) {
+        out.push(chain.rawLine);
+        if (chain.inlineGeojson) {
+            out.push(JSON.stringify(chain.inlineGeojson));
+        }
+    }
+    return out.join('\n') + '\n';
 }
 
 /**
- * Diff declared segments against existing sidecar features.
- * Returns which segments are missing from the sidecar, and which features are extra.
- * Identity key: "${from}|${to}" — ordered pair (A→B ≠ B→A per MINOR-13).
+ * Diff declared segments against existing fetched features (per chain).
+ * Identity key: "${from}|${to}" (ordered pair).
  */
 export function diffSegments(
     declared: Segment[],
@@ -145,23 +85,28 @@ export function diffSegments(
         existing.map((f) => `${f.properties.from}|${f.properties.to}`),
     );
     const declaredKeys = new Set(declared.map((s) => `${s.from}|${s.to}`));
-
     const missing = declared.filter(
         (s) => !existingKeys.has(`${s.from}|${s.to}`),
     );
     const extra = existing.filter(
         (f) => !declaredKeys.has(`${f.properties.from}|${f.properties.to}`),
     );
-
     return { missing, extra };
 }
 
-/**
- * Check if the sidecar has been manually modified by the user.
- * When true, the sidecar should not be overwritten without user confirmation.
- */
-export function isUserModified(
-    featureCollection: SidecarFeatureCollection,
-): boolean {
-    return featureCollection.properties?.userModified === true;
+/** True if the FeatureCollection has properties.userModified === true. */
+export function isUserModified(fc: SidecarFeatureCollection): boolean {
+    return fc.properties?.userModified === true;
+}
+
+/** Compose a SidecarFeatureCollection from features. */
+export function makeFeatureCollection(
+    features: SidecarFeature[],
+    userModified: boolean,
+): SidecarFeatureCollection {
+    return {
+        type: 'FeatureCollection',
+        features,
+        properties: { userModified },
+    };
 }
