@@ -18,10 +18,22 @@ export interface Segment {
 }
 
 /**
+ * One chain (e.g. "[A] --> [B] --> [C]") plus its optional fetched geojson.
+ * If `inlineGeojson` is set, it lives on the line immediately below `rawLine`
+ * inside the maproute block body.
+ */
+export interface ChainInfo {
+    rawLine: string; // original chain line, trimEnd
+    segments: Segment[]; // parsed A→B hops
+    inlineGeojson: SidecarFeatureCollection | null;
+    lineIndexInBody: number; // 0-based line index inside block body
+}
+
+/**
  * The fully parsed state of one maproute fenced code block
  */
 export interface MapRouteBlock {
-    segments: Segment[];
+    chains: ChainInfo[];
     tags: string[];
     /** Raw "profile: bike" line if present (silently ignored in v1) */
     rawProfileLine: string | null;

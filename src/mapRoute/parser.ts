@@ -1,5 +1,11 @@
 import type { TFile } from 'obsidian';
-import type { BracketName, Segment, MapRouteBlock } from 'src/mapRoute/types';
+import type {
+    BracketName,
+    Segment,
+    ChainInfo,
+    MapRouteBlock,
+    SidecarFeatureCollection,
+} from 'src/mapRoute/types';
 import {
     INVALID_ARROW_VARIANT_PATTERN,
     PROFILE_LINE_PATTERN,
@@ -12,10 +18,9 @@ import {
  * - M1 (positional blockId): `${sourceFile.path}:${lineStart}`
  * - M4 (silently ignore profile): a `profile:` line is captured into
  *   `rawProfileLine` but is never an error — foot is hardcoded at fetch time.
- * - M6 (single chain per block): if more than one non-empty line contains a
- *   `-->` arrow, `parseErrors` gains `'multi-chain-not-supported'` and
- *   `segments` is returned empty. The caller is responsible for surfacing the
- *   notice text to the user — this function does no I/O and fires no Notices.
+ * - Multi-chain: any number of chain lines (`[A] --> [B]`) are supported.
+ *   Each chain may have an inline GeoJSON FeatureCollection on the line
+ *   immediately below it; if so the JSON is attached to that chain.
  *
  * The `content` parameter is the BLOCK BODY (between the ``` fences). Tags
  * (which live below the closing fence in the source markdown) are populated by
@@ -29,75 +34,75 @@ export function parseMapRoute(
 ): MapRouteBlock {
     const blockId = `${sourceFile.path}:${lineStart}`;
     const parseErrors: string[] = [];
-    const segments: Segment[] = [];
+    const chains: ChainInfo[] = [];
     const tags: string[] = [];
     let rawProfileLine: string | null = null;
 
     const rawLines = content.split('\n');
     const lineEnd = lineStart + rawLines.length;
 
-    let arrowLineCount = 0;
-    let chainLine: string | null = null;
-
-    for (const rawLine of rawLines) {
-        const line = rawLine.trim();
-        if (!line) continue;
+    let i = 0;
+    while (i < rawLines.length) {
+        const trimmed = rawLines[i].trim();
+        if (!trimmed) {
+            i++;
+            continue;
+        }
 
         // M4: silently capture profile line; never an error.
-        if (PROFILE_LINE_PATTERN.test(line)) {
-            rawProfileLine = line;
+        if (PROFILE_LINE_PATTERN.test(trimmed)) {
+            rawProfileLine = rawLines[i].trimEnd();
+            i++;
             continue;
         }
 
         // Reject `-foot->`, `-bike->`, `--label->`, etc. before checking `-->`
         // because the invalid variant also contains `->` as a substring.
-        if (INVALID_ARROW_VARIANT_PATTERN.test(line)) {
+        if (INVALID_ARROW_VARIANT_PATTERN.test(trimmed)) {
             parseErrors.push('invalid-arrow-variant');
+            i++;
             continue;
         }
 
-        if (line.includes('-->')) {
-            arrowLineCount++;
-            if (arrowLineCount > 1) {
-                // M6: more than one chain line — refuse to parse anything.
-                parseErrors.push('multi-chain-not-supported');
-                return {
-                    segments: [],
-                    tags,
-                    rawProfileLine,
-                    sourceFile,
-                    lineStart,
-                    lineEnd,
-                    blockId,
-                    parseErrors,
-                };
-            }
-            chainLine = line;
-        }
-    }
+        if (trimmed.includes('-->')) {
+            const segments = parseChainSegments(trimmed);
+            const chain: ChainInfo = {
+                rawLine: rawLines[i].trimEnd(),
+                segments,
+                inlineGeojson: null,
+                lineIndexInBody: i,
+            };
 
-    if (chainLine) {
-        const parts = chainLine.split(/\s*-->\s*/u);
-        const endpoints: BracketName[] = [];
-        for (const part of parts) {
-            const trimmed = part.trim();
-            if (!trimmed) continue;
-            const match = trimmed.match(/^\[(?<name>[^\[\]\n]+)\]$/u);
-            if (match?.groups?.name) {
-                endpoints.push(match.groups.name.trim() as BracketName);
+            // Look at the next non-empty line — if it's a JSON FeatureCollection, attach it.
+            let j = i + 1;
+            while (j < rawLines.length && !rawLines[j].trim()) j++;
+            if (j < rawLines.length) {
+                const nextTrim = rawLines[j].trim();
+                if (
+                    nextTrim.startsWith('{') &&
+                    nextTrim.includes('"FeatureCollection"')
+                ) {
+                    try {
+                        chain.inlineGeojson = JSON.parse(
+                            nextTrim,
+                        ) as SidecarFeatureCollection;
+                        i = j; // consumed the JSON line too
+                    } catch {
+                        /* leave inlineGeojson null */
+                    }
+                }
             }
+            chains.push(chain);
+            i++;
+            continue;
         }
-        for (let i = 0; i < endpoints.length - 1; i++) {
-            const from = endpoints[i];
-            const to = endpoints[i + 1];
-            const segment: Segment = { from, to };
-            if (from === to) segment.selfLoop = true;
-            segments.push(segment);
-        }
+
+        // Unknown line — skip (could be stray JSON, comment, etc.)
+        i++;
     }
 
     return {
-        segments,
+        chains,
         tags,
         rawProfileLine,
         sourceFile,
@@ -106,4 +111,24 @@ export function parseMapRoute(
         blockId,
         parseErrors,
     };
+}
+
+function parseChainSegments(line: string): Segment[] {
+    const parts = line.split(/\s*-->\s*/u);
+    const endpoints: BracketName[] = [];
+    for (const part of parts) {
+        const t = part.trim();
+        if (!t) continue;
+        const m = t.match(/^\[(?<name>[^\[\]\n]+)\]$/u);
+        if (m?.groups?.name) {
+            endpoints.push(m.groups.name.trim() as BracketName);
+        }
+    }
+    const segments: Segment[] = [];
+    for (let k = 0; k < endpoints.length - 1; k++) {
+        const seg: Segment = { from: endpoints[k], to: endpoints[k + 1] };
+        if (seg.from === seg.to) seg.selfLoop = true;
+        segments.push(seg);
+    }
+    return segments;
 }
