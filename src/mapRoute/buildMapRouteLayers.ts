@@ -2,6 +2,7 @@ import type { App, TFile } from 'obsidian';
 import { GeoJsonLayer } from 'src/geojsonLayer';
 import { addTagsToLayer } from 'src/baseGeoLayer';
 import type { BaseGeoLayer } from 'src/baseGeoLayer';
+import { FileMarker } from 'src/fileMarker';
 import { MAPROUTE_BLOCK_PATTERN } from 'src/mapRoute/regex';
 import { parseMapRoute } from 'src/mapRoute/parser';
 import type MapViewPlugin from 'src/main';
@@ -16,10 +17,17 @@ import type { PluginSettings } from 'src/settings';
  *   GraphHopper and stored on the line right after the chain) is wrapped in a
  *   GeoJsonLayer so it renders just like any other inline geojson.
  * - If the inline geojson is null (chain not yet fetched, or fetch was
- *   skipped), endpoints are resolved through the plugin's marker name index
- *   and a synthetic straight-line LineString FeatureCollection is wrapped
+ *   skipped), endpoints are resolved against the provided `allMarkers` pool
+ *   using a self-contained lookup with lexicographic file-path tiebreak.
+ *   A synthetic straight-line LineString FeatureCollection is then wrapped
  *   instead. Endpoint resolution failures cause the chain to be silently
  *   skipped — the same chain will be retried on the next layer-rebuild pass.
+ *
+ * The `allMarkers` parameter is the pool of markers visible to the resolver.
+ * We deliberately don't reach into `plugin._mapRouteIndex` here because that
+ * index needs the plugin's `layerCache` populated before it works, and this
+ * function runs while the cache is still being built. The caller is
+ * responsible for passing every marker that should be visible.
  *
  * The resulting layers carry the block-level tags (the `tag:foo tag:bar`
  * trailer that follows the closing fence), are placed on the line of their
@@ -28,10 +36,43 @@ import type { PluginSettings } from 'src/settings';
  */
 export async function buildMapRouteLayers(
     files: TFile[],
+    allMarkers: FileMarker[],
     settings: PluginSettings,
     app: App,
     plugin: MapViewPlugin,
 ): Promise<BaseGeoLayer[]> {
+    // Build a local name -> markers lookup. Same indexing rule as the
+    // MarkerNameIndex (extraName || basename, trimmed), so chains that match
+    // by display name continue to work.
+    const byName = new Map<string, FileMarker[]>();
+    for (const m of allMarkers) {
+        if (!m.location) continue;
+        const name = (m.extraName?.trim() || m.file.basename).trim();
+        if (!name) continue;
+        const arr = byName.get(name) ?? [];
+        arr.push(m);
+        byName.set(name, arr);
+    }
+
+    function resolveName(name: string): FileMarker | null {
+        const candidates = byName.get(name.trim()) ?? [];
+        if (candidates.length === 0) return null;
+        if (candidates.length === 1) return candidates[0];
+        // Same-coordinate group → not ambiguous, pick any
+        const refLat = candidates[0].location.lat;
+        const refLng = candidates[0].location.lng;
+        const allSame = candidates.every(
+            (c) =>
+                Math.abs(c.location.lat - refLat) < 1e-7 &&
+                Math.abs(c.location.lng - refLng) < 1e-7,
+        );
+        if (allSame) return candidates[0];
+        // Genuine collision → lex tiebreak by file.path (matches D4)
+        return [...candidates].sort((a, b) =>
+            a.file.path.localeCompare(b.file.path),
+        )[0];
+    }
+
     const layers: BaseGeoLayer[] = [];
     for (const file of files) {
         if (file.extension !== 'md') continue;
@@ -75,18 +116,12 @@ export async function buildMapRouteLayers(
                     const coords: [number, number][] = [];
                     let anyMissing = false;
                     for (const name of endpoints) {
-                        const res = plugin._mapRouteResolver.resolve(
-                            name,
-                            plugin._mapRouteIndex,
-                        );
-                        if (!res.marker) {
+                        const marker = resolveName(name);
+                        if (!marker) {
                             anyMissing = true;
                             break;
                         }
-                        coords.push([
-                            res.marker.location.lng,
-                            res.marker.location.lat,
-                        ]);
+                        coords.push([marker.location.lng, marker.location.lat]);
                     }
                     if (anyMissing || coords.length < 2) continue;
                     featureCollection = {

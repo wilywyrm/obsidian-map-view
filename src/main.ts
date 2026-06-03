@@ -1422,8 +1422,12 @@ export default class MapViewPlugin extends Plugin {
             this.app,
             this,
         );
+        // Maproute resolution needs the full marker pool we just built — the
+        // plugin's _mapRouteIndex hasn't been populated yet because the new
+        // layerCache below is built AFTER this call.
         let mapRouteLayers = await buildMapRouteLayers(
             files,
+            newMarkers,
             this.settings,
             this.app,
             this,
@@ -1486,8 +1490,26 @@ export default class MapViewPlugin extends Plugin {
                 newLayers.push(...geoJsonLayers);
             }
             if (fileAddedOrChanged.extension === 'md') {
+                // Pool for resolving chain endpoints = the new file's fresh
+                // markers PLUS every other FileMarker currently in the cache.
+                // Without this pool the plugin's _mapRouteIndex would miss
+                // markers that live in unrelated notes.
+                const markerPool: FileMarker[] = [];
+                for (const l of newLayers) {
+                    if (l instanceof FileMarker) markerPool.push(l);
+                }
+                if (this.layerCache) {
+                    for (const l of this.layerCache.layers) {
+                        if (
+                            l instanceof FileMarker &&
+                            l.file.path !== fileAddedOrChanged.path
+                        )
+                            markerPool.push(l);
+                    }
+                }
                 let mapRouteLayers = await buildMapRouteLayers(
                     [fileAddedOrChanged],
+                    markerPool,
                     this.settings,
                     this.app,
                     this,
