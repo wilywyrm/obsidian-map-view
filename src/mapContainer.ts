@@ -1252,9 +1252,26 @@ export class MapContainer {
     ) {
         // Not showing popups in drag mode so they won't interfere
         if (this.inDragMode) return;
+
+        // Pending maproute placeholder lines have no content to preview;
+        // suppress the popup but keep the hover highlight below.
+        const isPendingPlaceholderLayer = (() => {
+            if (layer.layerType !== 'geojson') return false;
+            const geo = (layer as GeoJsonLayer).geojson as any;
+            const features =
+                geo?.features ?? (geo?.type === 'Feature' ? [geo] : []);
+            return (
+                features.length > 0 &&
+                features.every((f: any) => f?.properties?.pending === true)
+            );
+        })();
+
         // Popups based on the layers below the cursor shouldn't be opened while animations
         // are occuring
-        if (this.settings.showNoteNamePopup || this.settings.showNotePreview) {
+        if (
+            !isPendingPlaceholderLayer &&
+            (this.settings.showNoteNamePopup || this.settings.showNotePreview)
+        ) {
             this.closeMarkerPopup(true);
             const component = mount(MarkerPopup, {
                 target: this.display.popupDiv,
