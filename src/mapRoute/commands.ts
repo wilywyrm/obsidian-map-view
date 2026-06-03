@@ -3,10 +3,11 @@ import type MapViewPlugin from 'src/main';
 import { MAPROUTE_BLOCK_PATTERN } from 'src/mapRoute/regex';
 import { parseMapRoute } from 'src/mapRoute/parser';
 import {
-    findSidecarForBlock,
-    serializeSidecar,
+    findMapRouteBlockBounds,
+    serializeBlockBody,
     diffSegments,
     isUserModified,
+    makeFeatureCollection,
 } from 'src/mapRoute/sidecarFormat';
 import { fetchSegmentsSequentially } from 'src/mapRoute/routeFetcher';
 import { tryAcquire, release } from 'src/mapRoute/fetchLock';
@@ -44,14 +45,15 @@ export function registerMapRouteCommands(
 /**
  * The fetch-routes pipeline:
  *
- *   lock → read → match blocks → parse → resolve markers → diff sidecar →
- *   fetch missing segments → serialize sidecar → write file → refresh maps →
+ *   lock → read → match blocks → parse → resolve markers → diff inline geojson →
+ *   fetch missing segments → serialize block body → write file → refresh maps →
  *   emit notices (batched).
  *
  * Decision lockings enforced here:
  *   M1=positional blockId: parser already encodes `${path}:${lineStart}`.
  *   M4=silently ignore profile lines: parser captures, we don't act.
- *   M6=single chain: parser emits 'multi-chain-not-supported'; we Notice + skip.
+ *   Multi-chain: multiple chains per block are valid; each chain is processed
+ *     independently and gets its own inline geojson line.
  *   M7=no rename handler: this file registers exactly ONE command.
  */
 async function makeFetchRoutesCommand(
@@ -80,7 +82,7 @@ async function makeFetchRoutesCommand(
     }
 
     // Per-file in-progress lock. Concurrent runs on the same file would race
-    // when writing the sidecar geojson block.
+    // when writing the block body.
     if (!tryAcquire(file.path)) {
         new Notice('Trip Routes: Fetch already in progress for this file.');
         return;
@@ -102,6 +104,7 @@ async function makeFetchRoutesCommand(
         let totalSkipped = 0;
         let rateLimited = false;
         let newContent = content;
+        const missingNames: string[] = [];
 
         for (const match of blockMatches) {
             const blockContent = match.groups?.content ?? '';
@@ -113,18 +116,12 @@ async function makeFetchRoutesCommand(
 
             const block = parseMapRoute(blockContent, file, lineStart);
 
-            // M6 + invalid-arrow: surface parse errors and skip this block.
-            if (block.parseErrors.length > 0) {
-                if (block.parseErrors.includes('multi-chain-not-supported')) {
-                    new Notice(
-                        'Trip Routes: Each maproute must contain exactly one contiguous path.',
-                    );
-                }
-                if (block.parseErrors.includes('invalid-arrow-variant')) {
-                    new Notice(
-                        'Trip Routes: Invalid arrow syntax detected. Use --> only.',
-                    );
-                }
+            // Surface parse errors and skip this block. Multi-chain is now
+            // valid, so the only fatal error here is invalid-arrow-variant.
+            if (block.parseErrors.includes('invalid-arrow-variant')) {
+                new Notice(
+                    'Trip Routes: Invalid arrow syntax detected. Use --> only.',
+                );
                 continue;
             }
 
@@ -134,151 +131,163 @@ async function makeFetchRoutesCommand(
                 for (const tm of tagMatches) block.tags.push('#' + tm[1]);
             }
 
-            if (block.segments.length === 0) continue;
+            if (block.chains.length === 0) continue;
 
-            // Sidecar lookup (positional, M1).
-            const existingSidecar = findSidecarForBlock(newContent, block);
-            const existingFeatures: SidecarFeature[] =
-                existingSidecar?.featureCollection.features ?? [];
+            // Track whether anything in this block actually changed (so we
+            // know whether to re-serialize and clear the edge-promotion cache).
+            let blockChanged = false;
+            let blockHadFetches = false;
 
-            // userModified protection: never overwrite a hand-edited sidecar.
-            if (
-                existingSidecar &&
-                isUserModified(existingSidecar.featureCollection)
-            ) {
-                new Notice(
-                    `Trip Routes: Sidecar for block at line ${lineStart + 1} has userModified=true. Skipping overwrite.`,
-                );
-                continue;
-            }
-
-            // Self-loops are skipped at fetch time (parser flags them).
-            const validSegments = block.segments.filter((s) => !s.selfLoop);
-            if (validSegments.length === 0) continue;
-
-            // Resolve all endpoints up front. Missing markers → batched notice
-            // *outside* the resolver-level ambiguity notice (which is per-name).
-            const resolvedSegments: ResolvedSegment[] = [];
-            const missingNames: string[] = [];
-            for (const seg of validSegments) {
-                const fromResolved = resolver.resolve(seg.from, index);
-                const toResolved = resolver.resolve(seg.to, index);
-                if (!fromResolved.marker) {
-                    missingNames.push(seg.from);
+            for (const chain of block.chains) {
+                // userModified protection: never overwrite a hand-edited
+                // inline geojson. Per-chain check.
+                if (
+                    chain.inlineGeojson &&
+                    isUserModified(chain.inlineGeojson)
+                ) {
+                    new Notice(
+                        `Trip Routes: Inline geojson for chain at line ${lineStart + 1 + chain.lineIndexInBody + 1} has userModified=true. Skipping overwrite.`,
+                    );
                     continue;
                 }
-                if (!toResolved.marker) {
-                    missingNames.push(seg.to);
+
+                const existingFeatures: SidecarFeature[] =
+                    chain.inlineGeojson?.features ?? [];
+
+                // Self-loops are skipped at fetch time (parser flags them).
+                const validSegments = chain.segments.filter((s) => !s.selfLoop);
+                if (validSegments.length === 0) continue;
+
+                // Resolve all endpoints up front. Missing markers → batched
+                // notice at end of file (collected across all chains/blocks).
+                const resolvedSegments: ResolvedSegment[] = [];
+                let chainHasMissing = false;
+                for (const seg of validSegments) {
+                    const fromResolved = resolver.resolve(seg.from, index);
+                    const toResolved = resolver.resolve(seg.to, index);
+                    if (!fromResolved.marker) {
+                        missingNames.push(seg.from);
+                        chainHasMissing = true;
+                        continue;
+                    }
+                    if (!toResolved.marker) {
+                        missingNames.push(seg.to);
+                        chainHasMissing = true;
+                        continue;
+                    }
+                    resolvedSegments.push({
+                        from: fromResolved.marker,
+                        to: toResolved.marker,
+                    });
+                }
+
+                // If any endpoint is missing, skip the entire chain.
+                if (chainHasMissing) continue;
+                if (resolvedSegments.length === 0) continue;
+
+                // Diff against the existing inline geojson (ordered pair identity).
+                const diff = diffSegments(validSegments, existingFeatures);
+
+                // Resolved version of just the segments we still need to fetch.
+                // We match by display name (extraName || basename) — same
+                // identity the routeFetcher uses for `from`/`to` properties.
+                const nameOf = (m: ResolvedSegment['from']): string =>
+                    (m.extraName?.trim() || m.file.basename).trim();
+                const segmentsToFetch: ResolvedSegment[] = [];
+                for (const missSeg of diff.missing) {
+                    const resolved = resolvedSegments.find(
+                        (r) =>
+                            nameOf(r.from) === missSeg.from &&
+                            nameOf(r.to) === missSeg.to,
+                    );
+                    if (resolved) segmentsToFetch.push(resolved);
+                }
+
+                // Nothing to add and no stale features to prune → leave chain alone.
+                if (segmentsToFetch.length === 0 && diff.extra.length === 0)
+                    continue;
+
+                const result = await fetchSegmentsSequentially(
+                    segmentsToFetch,
+                    plugin.settings,
+                );
+                totalFetched += result.fetched.length;
+                totalSkipped += result.skipped.length;
+
+                const hasRateLimit = result.skipped.some(
+                    (s) => s.reason === 'rate-limit',
+                );
+                if (hasRateLimit) rateLimited = true;
+
+                // Merge: keep all still-declared existing features, drop the
+                // extras (declared but no longer referenced), append newly
+                // fetched.
+                const mergedFeatures: SidecarFeature[] = [
+                    ...existingFeatures.filter(
+                        (f) =>
+                            !diff.extra.some(
+                                (e) =>
+                                    e.properties.from === f.properties.from &&
+                                    e.properties.to === f.properties.to,
+                            ),
+                    ),
+                    ...result.fetched,
+                ];
+
+                // Attach the merged collection to the chain. If empty (no
+                // existing, no fetched) keep the inline geojson null so the
+                // serializer omits it entirely.
+                chain.inlineGeojson =
+                    mergedFeatures.length > 0
+                        ? makeFeatureCollection(mergedFeatures, false)
+                        : null;
+
+                blockChanged = true;
+                if (result.fetched.length > 0) blockHadFetches = true;
+            }
+
+            // Re-serialize and splice the block body back in.
+            if (blockChanged) {
+                const bounds = findMapRouteBlockBounds(
+                    newContent,
+                    block.lineStart,
+                );
+                if (!bounds) {
+                    console.error(
+                        'Trip Routes: Could not locate block body bounds for line',
+                        block.lineStart,
+                    );
                     continue;
                 }
-                resolvedSegments.push({
-                    from: fromResolved.marker,
-                    to: toResolved.marker,
-                });
-            }
-
-            if (missingNames.length > 0) {
-                const unique = Array.from(new Set(missingNames));
-                new Notice(
-                    `Trip Routes: Marker(s) not found — segment(s) skipped: ${unique.join(', ')}`,
+                const newBody = serializeBlockBody(
+                    block.chains,
+                    block.rawProfileLine,
                 );
-            }
-
-            if (resolvedSegments.length === 0) continue;
-
-            // Diff against the existing sidecar (ordered pair identity).
-            const diff = diffSegments(validSegments, existingFeatures);
-
-            // Resolved version of just the segments we still need to fetch.
-            // We match by display name (extraName || basename) — same identity
-            // the routeFetcher/sidecarFormat use for `from`/`to` properties.
-            const nameOf = (m: ResolvedSegment['from']): string =>
-                (m.extraName?.trim() || m.file.basename).trim();
-            const segmentsToFetch: ResolvedSegment[] = [];
-            for (const missSeg of diff.missing) {
-                const resolved = resolvedSegments.find(
-                    (r) =>
-                        nameOf(r.from) === missSeg.from &&
-                        nameOf(r.to) === missSeg.to,
-                );
-                if (resolved) segmentsToFetch.push(resolved);
-            }
-
-            // Nothing to add and no stale features to prune → leave file alone.
-            if (segmentsToFetch.length === 0 && diff.extra.length === 0)
-                continue;
-
-            const result = await fetchSegmentsSequentially(
-                segmentsToFetch,
-                plugin.settings,
-            );
-            totalFetched += result.fetched.length;
-            totalSkipped += result.skipped.length;
-
-            const hasRateLimit = result.skipped.some(
-                (s) => s.reason === 'rate-limit',
-            );
-            if (hasRateLimit) rateLimited = true;
-
-            // Merge: keep all still-declared existing features, drop the extras
-            // (declared but no longer referenced), append newly fetched.
-            const mergedFeatures: SidecarFeature[] = [
-                ...existingFeatures.filter(
-                    (f) =>
-                        !diff.extra.some(
-                            (e) =>
-                                e.properties.from === f.properties.from &&
-                                e.properties.to === f.properties.to,
-                        ),
-                ),
-                ...result.fetched,
-            ];
-
-            // Nothing usable to write (no existing, no fetched) → skip write.
-            if (mergedFeatures.length === 0) continue;
-
-            // HTTP 429 partial-sidecar behaviour: we still write whatever we
-            // successfully fetched so the next run only needs the leftovers.
-            const sidecarText = serializeSidecar(
-                mergedFeatures,
-                block.blockId,
-                block.tags,
-                false,
-            );
-
-            if (existingSidecar) {
-                // Replace the entire sidecar block (the ```geojson fences + body).
-                const beforeSidecar = newContent.slice(
-                    0,
-                    existingSidecar.sidecarStartOffset,
-                );
-                const afterSidecar = newContent.slice(
-                    existingSidecar.sidecarEndOffset,
-                );
-                newContent = beforeSidecar + sidecarText + afterSidecar;
-            } else {
-                // Insert immediately after the matched maproute block (no blank
-                // line — findSidecarForBlock requires direct adjacency).
-                const insertPos = matchIndex + match[0].length;
                 newContent =
-                    newContent.slice(0, insertPos) +
-                    '\n' +
-                    sidecarText +
-                    newContent.slice(insertPos);
-            }
+                    newContent.slice(0, bounds.bodyStart) +
+                    newBody +
+                    newContent.slice(bounds.bodyEnd);
 
-            // Tell the edge-promotion registry to invalidate this file's
-            // declarations so T16's bulk re-registration will repopulate them
-            // on the next layer rebuild. We avoid importing edgePromotion.ts
-            // directly here; the plugin reference is intentionally cast.
-            const edgeReg = (plugin as any)._mapRouteEdgePromotion;
-            if (
-                edgeReg &&
-                typeof edgeReg.clearForFile === 'function' &&
-                result.fetched.length > 0
-            ) {
-                edgeReg.clearForFile(file);
+                // Tell the edge-promotion registry to invalidate this file's
+                // declarations so T16's bulk re-registration will repopulate
+                // them on the next layer rebuild. We avoid importing
+                // edgePromotion.ts directly here; the plugin reference is
+                // intentionally cast.
+                if (blockHadFetches) {
+                    const edgeReg = (plugin as any)._mapRouteEdgePromotion;
+                    if (edgeReg && typeof edgeReg.clearForFile === 'function') {
+                        edgeReg.clearForFile(file);
+                    }
+                }
             }
+        }
+
+        // Batched missing-marker Notice (exactly once per invocation).
+        if (missingNames.length > 0) {
+            const unique = Array.from(new Set(missingNames));
+            new Notice(
+                `Trip Routes: Marker(s) not found — segment(s) skipped: ${unique.join(', ')}`,
+            );
         }
 
         // Single vault write per invocation — avoids partial-state races.
@@ -311,7 +320,7 @@ async function makeFetchRoutesCommand(
             );
         }
 
-        // Refresh all open map containers so they pick up the new sidecar.
+        // Refresh all open map containers so they pick up the new geojson.
         // `allMapContainers` is `private` on the plugin today; T16 exposes it.
         const containers: any[] = (plugin as any).allMapContainers ?? [];
         for (const container of containers) {
